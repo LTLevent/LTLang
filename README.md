@@ -24,7 +24,9 @@ LTLang is a simple scripting language made for Minecraft Paper servers. It's des
 We wanted to make server scripting feel less complicated and more enjoyable. That's what LTLang is all about.
 
 ### Fun Facts
-![Docs]()
+![Docs](Docs/)
+Use wiki_full.json file for wiki/ide
+I love u
 
 ### Build
 - *I think you didn't read the text above fuck u*
