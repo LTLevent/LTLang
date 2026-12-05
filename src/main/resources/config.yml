@@ -1,0 +1,4 @@
+settings:
+  load-scripts-on-start: true
+  log-script-loads: true
+  log-runtime-errors: true

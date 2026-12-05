@@ -1,0 +1,12 @@
+.gradle/
+build/
+cache/
+*.class
+*.jar
+*.log
+*.tmp
+local.properties
+.idea/
+.vscode/
+.DS_Store
+*.bak
