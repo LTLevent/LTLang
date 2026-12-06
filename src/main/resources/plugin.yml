@@ -2,7 +2,7 @@ name: LTLang
 version: '${version}'
 main: com.ltlang.LTLangPlugin
 api-version: '1.21.11'
-author: Element
+author: LTLevent
 description: Embeddable indentation-based scripting engine for Paper.
 commands:
   ltlang:
