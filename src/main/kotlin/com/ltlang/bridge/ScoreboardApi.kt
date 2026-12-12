@@ -13,20 +13,28 @@ import org.bukkit.entity.Player
 import org.bukkit.scoreboard.DisplaySlot
 import org.bukkit.scoreboard.Scoreboard
 
-/**
- * Implements ScoreboardAPI (sidebar scoreboards), BossBarAPI (persistent,
- * named boss bars reachable by id) and TabListAPI (player-list header and
- * footer).
- */
 object ScoreboardApi {
 
-    private class ScoreboardHandle(val scoreboard: Scoreboard, val objectiveName: String)
+    private class ScoreboardHandle(val scoreboard: Scoreboard, val objectiveName: String) {
+        val lines = LinkedHashMap<Int, String>()
+    }
     private val namedBossBars = HashMap<String, BossBar>()
+    private val bossBarIds = HashMap<BossBar, String>()
 
     fun register(plugin: LTLangPlugin) {
         registerScoreboard(plugin)
         registerBossBar(plugin)
         registerTabList(plugin)
+        registerCleanupListener(plugin)
+    }
+
+    private fun registerCleanupListener(plugin: LTLangPlugin) {
+        plugin.server.pluginManager.registerEvents(object : org.bukkit.event.Listener {
+            @org.bukkit.event.EventHandler
+            fun onQuit(event: org.bukkit.event.player.PlayerQuitEvent) {
+                for (bar in namedBossBars.values) bar.removePlayer(event.player)
+            }
+        }, plugin)
     }
 
     // ---- ScoreboardAPI ----
@@ -42,6 +50,28 @@ object ScoreboardApi {
             objective.displaySlot = DisplaySlot.SIDEBAR
             WrappedObject("scoreboard", ScoreboardHandle(board, "ltlang"))
         }
+        r.registerGlobalFunction("removeScoreboard") { _, args ->
+            val wrapped = args.getOrNull(0) as? WrappedObject ?: return@registerGlobalFunction null
+            val handle = wrapped.handle as? ScoreboardHandle ?: return@registerGlobalFunction null
+            GlobalFunctions.runOnMain(plugin) {
+                for (player in Bukkit.getOnlinePlayers()) {
+                    if (player.scoreboard == handle.scoreboard) {
+                        Bukkit.getScoreboardManager()?.let { player.scoreboard = it.mainScoreboard }
+                    }
+                }
+                handle.scoreboard.getObjective(handle.objectiveName)?.unregister()
+                handle.lines.clear()
+            }
+            null
+        }
+
+        fun applyLine(handle: ScoreboardHandle, index: Int, text: String) {
+            val objective = handle.scoreboard.getObjective(handle.objectiveName) ?: return
+            handle.lines[index]?.let { previous -> if (previous != text) handle.scoreboard.resetScores(previous) }
+            handle.lines[index] = text
+            val maxIndex = handle.lines.keys.maxOrNull() ?: index
+            objective.getScore(text).score = maxIndex - index + 1
+        }
 
         val type = TypeHandler("scoreboard")
             .method("setTitle") { _, instance, args ->
@@ -50,17 +80,39 @@ object ScoreboardApi {
                 GlobalFunctions.runOnMain(plugin) { handle.scoreboard.getObjective(handle.objectiveName)?.displayName = title }
                 null
             }
+            .method("setLine") { _, instance, args ->
+                val handle = instance as ScoreboardHandle
+                val index = (args.getOrNull(0) as? Number)?.toInt() ?: throw RuntimeError("setLine() expects a line index")
+                val text = args.getOrNull(1)?.toString() ?: ""
+                GlobalFunctions.runOnMain(plugin) { applyLine(handle, index, text) }
+                null
+            }
             .method("setScore") { _, instance, args ->
                 val handle = instance as ScoreboardHandle
                 val entry = args.getOrNull(0)?.toString() ?: throw RuntimeError("setScore() expects a line of text")
                 val score = (args.getOrNull(1) as? Number)?.toInt() ?: 0
-                GlobalFunctions.runOnMain(plugin) { handle.scoreboard.getObjective(handle.objectiveName)?.getScore(entry)?.score = score }
+                GlobalFunctions.runOnMain(plugin) {
+                    handle.scoreboard.getObjective(handle.objectiveName)?.getScore(entry)?.score = score
+                    val existingIndex = handle.lines.entries.firstOrNull { it.value == entry }?.key
+                    if (existingIndex != null) handle.lines[existingIndex] = entry
+                }
                 null
             }
             .method("removeScore") { _, instance, args ->
                 val handle = instance as ScoreboardHandle
                 val entry = args.getOrNull(0)?.toString() ?: return@method null
-                GlobalFunctions.runOnMain(plugin) { handle.scoreboard.resetScores(entry) }
+                GlobalFunctions.runOnMain(plugin) {
+                    handle.scoreboard.resetScores(entry)
+                    handle.lines.entries.firstOrNull { it.value == entry }?.key?.let { handle.lines.remove(it) }
+                }
+                null
+            }
+            .method("removeLine") { _, instance, args ->
+                val handle = instance as ScoreboardHandle
+                val index = (args.getOrNull(0) as? Number)?.toInt() ?: return@method null
+                GlobalFunctions.runOnMain(plugin) {
+                    handle.lines.remove(index)?.let { handle.scoreboard.resetScores(it) }
+                }
                 null
             }
             .method("show") { _, instance, args ->
@@ -88,8 +140,10 @@ object ScoreboardApi {
             val title = args.getOrNull(1)?.toString() ?: ""
             val colorName = args.getOrNull(2)?.toString()?.uppercase() ?: "WHITE"
             val color = runCatching { BarColor.valueOf(colorName) }.getOrDefault(BarColor.WHITE)
+            namedBossBars.remove(id)?.let { old -> old.removeAll(); bossBarIds.remove(old) }
             val bar = Bukkit.createBossBar(title, color, BarStyle.SOLID)
             namedBossBars[id] = bar
+            bossBarIds[bar] = id
             WrappedObject("bossbar", bar)
         }
         r.registerGlobalFunction("getBossBar") { _, args ->
@@ -98,11 +152,12 @@ object ScoreboardApi {
         }
         r.registerGlobalFunction("removeBossBar") { _, args ->
             val id = args.getOrNull(0)?.toString() ?: return@registerGlobalFunction null
-            namedBossBars.remove(id)?.removeAll()
+            namedBossBars.remove(id)?.let { it.removeAll(); bossBarIds.remove(it) }
             null
         }
 
         val type = TypeHandler("bossbar")
+            .property("id") { _, instance -> bossBarIds[instance as BossBar] }
             .method("setTitle") { _, instance, args -> (instance as BossBar).setTitle(args.getOrNull(0)?.toString() ?: ""); null }
             .method("setProgress") { _, instance, args ->
                 val progress = (args.getOrNull(0) as? Number)?.toDouble() ?: 1.0
@@ -150,7 +205,7 @@ object ScoreboardApi {
         r.registerGlobalFunction("setTabListName") { _, args ->
             val player = GlobalFunctions.resolvePlayer(args.getOrNull(0)) ?: throw RuntimeError("setTabListName() expects a player")
             val name = args.getOrNull(1)?.toString() ?: ""
-            GlobalFunctions.runOnMain(plugin) { player.setPlayerListName(name) }
+            GlobalFunctions.runOnMain(plugin) { player.setPlayerListName(name )}
             null
         }
     }

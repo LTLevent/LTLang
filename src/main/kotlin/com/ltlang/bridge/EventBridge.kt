@@ -28,7 +28,7 @@ class EventBridge(
     fun registerBuiltInEvents() {
         definitionsByBukkitClass.clear()
         for (definition in LTLangRegistry.allEvents()) {
-            val eventClass = definition.bukkitEventClass as Class<out Event>
+            val eventClass = definition.bukkitEventClass as? Class<out Event> ?: continue
             definitionsByBukkitClass.getOrPut(eventClass) { mutableListOf() }.add(definition)
         }
         for (eventClass in definitionsByBukkitClass.keys) {
@@ -37,9 +37,7 @@ class EventBridge(
                 eventClass,
                 this,
                 EventPriority.NORMAL,
-                org.bukkit.plugin.EventExecutor { _, raw ->
-                    for (definition in definitionsByBukkitClass[eventClass].orEmpty()) dispatch(definition, raw)
-                },
+                { _, raw -> for (definition in definitionsByBukkitClass[eventClass].orEmpty()) dispatch(definition, raw) },
                 plugin,
                 false
             )
@@ -47,6 +45,7 @@ class EventBridge(
     }
 
     private fun dispatch(definition: EventDefinition, rawEvent: Event) {
+        if (!definition.bukkitEventClass.isInstance(rawEvent)) return
         val values = linkedMapOf<String, Any?>()
         for (param in definition.params) {
             values[param.name] = param.wrap(rawEvent)
@@ -66,7 +65,7 @@ class EventBridge(
                     }
                 } catch (e: RuntimeError) {
                     if (plugin.configManager.getBoolean("settings.log-runtime-errors", true)) {
-                        plugin.ltLogger.error("Runtime error in '${script.name}' event '${handler.eventName}': ${e.message}")
+                        plugin.ltLogger.error("Runtime error in event '${handler.eventName}': ${e.withScriptName(script.name).describe()}")
                     }
                 } catch (e: Exception) {
                     plugin.ltLogger.error("Unexpected error in '${script.name}' event '${handler.eventName}': ${e.message}", e)

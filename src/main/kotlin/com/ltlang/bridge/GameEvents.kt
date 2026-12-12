@@ -1,5 +1,6 @@
 package com.ltlang.bridge
 
+import org.bukkit.event.weather.WeatherChangeEvent
 import com.ltlang.LTLangPlugin
 import com.ltlang.api.EventCancelHandler
 import com.ltlang.api.EventDefinition
@@ -10,7 +11,6 @@ import org.bukkit.event.block.*
 import org.bukkit.event.entity.*
 import org.bukkit.event.player.*
 import org.bukkit.event.world.*
-import org.bukkit.event.weather.WeatherChangeEvent
 import org.bukkit.event.server.*
 import org.bukkit.event.vehicle.*
 import org.bukkit.entity.Player
@@ -50,7 +50,8 @@ object GameEvents {
         simplePlayerEvent("on_respawn", PlayerRespawnEvent::class.java)
         simplePlayerEvent("on_teleport", PlayerTeleportEvent::class.java, cancellable = true)
         simplePlayerEvent("on_move", PlayerMoveEvent::class.java, cancellable = true)
-        simplePlayerEvent("on_command", PlayerCommandPreprocessEvent::class.java, cancellable = true)
+        // on_command is registered by CommandApi.kt instead, with a richer
+        // "command" parameter (label + arguments), not just the player.
         simplePlayerEvent("on_interact", PlayerInteractEvent::class.java, cancellable = true)
         simplePlayerEvent("on_sneak", PlayerToggleSneakEvent::class.java, cancellable = true)
         simplePlayerEvent("on_sprint", PlayerToggleSprintEvent::class.java, cancellable = true)
@@ -93,7 +94,10 @@ object GameEvents {
         r.registerEvent(
             EventDefinition(
                 "on_death",
-                listOf(EventParamSpec("player", "player") { raw -> (raw as PlayerDeathEvent).entity }),
+                listOf(
+                    EventParamSpec("player", "player") { raw -> (raw as PlayerDeathEvent).entity },
+                    EventParamSpec("reason", "string") { raw -> (raw as PlayerDeathEvent).entity.lastDamageCause?.cause?.name ?: "CUSTOM" }
+                ),
                 false,
                 PlayerDeathEvent::class.java
             )
@@ -102,8 +106,12 @@ object GameEvents {
             EventDefinition(
                 "on_damage",
                 listOf(
-                    EventParamSpec("player", "player") { raw -> (raw as EntityDamageEvent).entity },
-                    EventParamSpec("amount", "number") { raw -> (raw as EntityDamageEvent).damage }
+                    EventParamSpec("attacker", "entity") { raw ->
+                        val event = raw as EntityDamageEvent
+                        (event as? EntityDamageByEntityEvent)?.damager
+                    },
+                    EventParamSpec("victim", "entity") { raw -> (raw as EntityDamageEvent).entity },
+                    EventParamSpec("damage", "number") { raw -> (raw as EntityDamageEvent).damage }
                 ),
                 true,
                 EntityDamageEvent::class.java

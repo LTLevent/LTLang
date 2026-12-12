@@ -564,7 +564,7 @@ class Parser(private val tokens: List<Token>) {
             }
             check(TokenType.STRING) -> {
                 advance()
-                LiteralExpr(t.lexeme).at(t)
+                parseStringLiteral(t.lexeme, t).at(t)
             }
             check(TokenType.TRUE) -> { advance(); LiteralExpr(true).at(t) }
             check(TokenType.FALSE) -> { advance(); LiteralExpr(false).at(t) }
@@ -642,6 +642,99 @@ class Parser(private val tokens: List<Token>) {
         this.line = token.line
         this.column = token.column
         return this
+    }
+
+    /**
+     * Scans a raw string literal's text for `%expr%` and `{expr}` placeholders
+     * (escaped as `%%`, `{{`, `}}` for a literal character). Returns a plain
+     * LiteralExpr when no placeholder is found, or an InterpolatedStringExpr
+     * whose parts alternate literal text and parsed sub-expressions.
+     */
+    private fun parseStringLiteral(raw: String, sourceToken: Token): Expr {
+        if (!raw.contains('%') && !raw.contains('{') && !raw.contains('}')) {
+            return LiteralExpr(raw)
+        }
+
+        val parts = mutableListOf<Expr>()
+        val text = StringBuilder()
+        var i = 0
+        var sawPlaceholder = false
+
+        fun flushText() {
+            if (text.isNotEmpty()) {
+                parts.add(LiteralExpr(text.toString()))
+                text.clear()
+            }
+        }
+
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                c == '%' && i + 1 < raw.length && raw[i + 1] == '%' -> { text.append('%'); i += 2 }
+                c == '{' && i + 1 < raw.length && raw[i + 1] == '{' -> { text.append('{'); i += 2 }
+                c == '}' && i + 1 < raw.length && raw[i + 1] == '}' -> { text.append('}'); i += 2 }
+                c == '%' -> {
+                    val end = raw.indexOf('%', i + 1)
+                    if (end < 0) { text.append(c); i++ }
+                    else {
+                        val inner = raw.substring(i + 1, end)
+                        if (inner.isBlank()) { text.append(c); i++ }
+                        else {
+                            flushText()
+                            parts.add(parseEmbeddedExpression(inner, sourceToken))
+                            sawPlaceholder = true
+                            i = end + 1
+                        }
+                    }
+                }
+                c == '{' -> {
+                    var depth = 1
+                    var j = i + 1
+                    while (j < raw.length && depth > 0) {
+                        if (raw[j] == '{') depth++
+                        else if (raw[j] == '}') depth--
+                        if (depth > 0) j++
+                    }
+                    if (depth != 0) { text.append(c); i++ }
+                    else {
+                        val inner = raw.substring(i + 1, j)
+                        if (inner.isBlank()) { text.append(c); i++ }
+                        else {
+                            flushText()
+                            parts.add(parseEmbeddedExpression(inner, sourceToken))
+                            sawPlaceholder = true
+                            i = j + 1
+                        }
+                    }
+                }
+                c == '}' -> { text.append(c); i++ }
+                else -> { text.append(c); i++ }
+            }
+        }
+        flushText()
+
+        if (!sawPlaceholder) return LiteralExpr(raw)
+        return InterpolatedStringExpr(parts)
+    }
+
+    private fun parseEmbeddedExpression(source: String, sourceToken: Token): Expr {
+        return try {
+            val innerTokens = com.ltlang.lexer.Lexer(source).tokenize()
+            val innerParser = Parser(innerTokens)
+            innerParser.expression().also {
+                innerParser.skipNewlines()
+                if (!innerParser.check(TokenType.EOF)) {
+                    throw ParseException(
+                        "Unexpected token in placeholder expression '${source}': '${innerParser.peek().lexeme}'",
+                        sourceToken.line, sourceToken.column
+                    )
+                }
+            }
+        } catch (e: ParseException) {
+            throw ParseException("Invalid placeholder expression '${source}': ${e.msg}", sourceToken.line, sourceToken.column)
+        } catch (e: com.ltlang.lexer.LexException) {
+            throw ParseException("Invalid placeholder expression '${source}': ${e.msg}", sourceToken.line, sourceToken.column)
+        }
     }
 
     private fun skipNewlines() {

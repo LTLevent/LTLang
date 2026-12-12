@@ -18,6 +18,9 @@ class ScriptManager(
 
     data class LoadResult(val loaded: Int, val failed: Int)
 
+    var lastError: String? = null
+        private set
+
     @Synchronized
     fun loadAll(): LoadResult {
         var success = 0
@@ -25,22 +28,23 @@ class ScriptManager(
         for (file in files.listScripts()) {
             val name = files.relativeName(file)
             if (name in disabled || name in loaded) continue
-            if (loadFile(file)) success++ else failed++
+            if (loadFile(file) != null) success++ else failed++
         }
         return LoadResult(success, failed)
     }
 
     @Synchronized
     fun load(name: String): Boolean {
-        val file = files.resolve(name) ?: return false
+        val file = files.resolve(name) ?: run { lastError = "Script file not found"; return false }
         val relative = files.relativeName(file)
         disabled.remove(relative)
         if (loaded.containsKey(relative)) return true
-        return loadFile(file)
+        return loadFile(file) != null
     }
 
-    private fun loadFile(file: File): Boolean {
+    private fun loadFile(file: File): LoadedScript? {
         val name = files.relativeName(file)
+        lastError = null
         return try {
             val source = file.readText(Charsets.UTF_8).removePrefix("\uFEFF")
             val parsed = Parser(Lexer(source).tokenize()).parse()
@@ -59,16 +63,24 @@ class ScriptManager(
             if (plugin.configManager.getBoolean("settings.log-script-loads", true)) {
                 plugin.ltLogger.info("Loaded script '$name' (${item.handlers.size} event handlers).")
             }
-            true
+            dispatchScriptLoad(item, name)
+            item
         } catch (e: LexException) {
-            plugin.ltLogger.error("Could not load '$name': lexer error at ${e.line}:${e.column}: ${e.message}")
-            false
+            lastError = "lexer error at ${e.line}:${e.column}: ${e.message}"
+            plugin.ltLogger.error("Could not load '$name': $lastError")
+            null
         } catch (e: ParseException) {
-            plugin.ltLogger.error("Could not load '$name': parser error at ${e.line}:${e.column}: ${e.message}")
-            false
+            lastError = "parser error at ${e.line}:${e.column}: ${e.message}"
+            plugin.ltLogger.error("Could not load '$name': $lastError")
+            null
+        } catch (e: RuntimeError) {
+            lastError = e.withScriptName(name).describe()
+            plugin.ltLogger.error("Could not load '$name': $lastError")
+            null
         } catch (e: Exception) {
-            plugin.ltLogger.error("Could not load '$name': ${e.message}", e)
-            false
+            lastError = e.message ?: e::class.simpleName ?: "unknown error"
+            plugin.ltLogger.error("Could not load '$name': $lastError", e)
+            null
         }
     }
 
@@ -90,26 +102,40 @@ class ScriptManager(
     @Synchronized
     fun enable(name: String): Boolean {
         val file = files.resolve(name) ?: return false
-        disabled.remove(files.relativeName(file))
-        return loadFile(file)
+        val key = files.relativeName(file)
+        val wasDisabled = disabled.remove(key)
+        val result = loadFile(file)
+        if (result == null && wasDisabled) disabled.add(key)
+        return result != null
     }
 
     @Synchronized
     fun reloadAll(): LoadResult {
+        val backup = loaded.toMap()
         val disabledBefore = disabled.toSet()
         loaded.clear()
         disabled.clear()
         disabled.addAll(disabledBefore)
-        return loadAll()
+        val result = loadAll()
+        for ((key, script) in backup) {
+            if (key !in loaded && key !in disabled) loaded[key] = script
+        }
+        return result
     }
 
     @Synchronized
     fun reload(name: String): Boolean {
-        val file = files.resolve(name) ?: return false
+        val file = files.resolve(name) ?: run { lastError = "Script file not found"; return false }
         val key = files.relativeName(file)
-        loaded.remove(key)
-        disabled.remove(key)
-        return loadFile(file)
+        val previous = loaded[key]
+        val wasDisabled = disabled.remove(key)
+        val result = loadFile(file)
+        if (result == null) {
+            if (previous != null) loaded[key] = previous
+            if (wasDisabled) disabled.add(key)
+            return false
+        }
+        return true
     }
 
     @Synchronized
@@ -129,5 +155,23 @@ class ScriptManager(
     private fun normalizeName(name: String): String? {
         val file = files.resolve(name) ?: return null
         return files.relativeName(file)
+    }
+
+    private fun dispatchScriptLoad(item: LoadedScript, name: String) {
+        val handler = item.handlers.firstOrNull { it.eventName == "on_script_load" } ?: return
+        try {
+            synchronized(item.lock) {
+                lateinit var context: ExecutionContext
+                context = ExecutionContext(
+                    globalScope = item.globalScope,
+                    userFunctionInvoker = { fnName, fnArgs -> item.interpreter.callUserFunction(fnName, fnArgs, context) }
+                )
+                item.interpreter.runEventHandler(handler, context, mapOf("name" to name, "script" to name))
+            }
+        } catch (e: RuntimeError) {
+            plugin.ltLogger.error("Runtime error in '$name' event 'on_script_load': ${e.withScriptName(name).describe()}")
+        } catch (e: Exception) {
+            plugin.ltLogger.error("Unexpected error in '$name' event 'on_script_load': ${e.message}", e)
+        }
     }
 }

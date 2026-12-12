@@ -1,6 +1,6 @@
 package com.ltlang.api
 
-class EventParamSpec(val name: String, val typeName: String, val wrap: (Any) -> Any)
+class EventParamSpec(val name: String, val typeName: String, val wrap: (Any) -> Any?)
 
 class EventDefinition(
     val name: String,

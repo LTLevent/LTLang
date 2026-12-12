@@ -35,6 +35,16 @@ object GlobalFunctions {
         registerVariableFunctions(plugin)
         registerSchedulerFunctions(plugin)
         registerServerInfoFunctions(plugin)
+        registerCleanupListener(plugin)
+    }
+
+    private fun registerCleanupListener(plugin: LTLangPlugin) {
+        plugin.server.pluginManager.registerEvents(object : org.bukkit.event.Listener {
+            @org.bukkit.event.EventHandler
+            fun onQuit(event: org.bukkit.event.player.PlayerQuitEvent) {
+                clearBossBar(event.player.uniqueId)
+            }
+        }, plugin)
     }
 
     // ---- core / logging / conversion / math ----
@@ -46,6 +56,9 @@ object GlobalFunctions {
         r.registerGlobalFunction("log") { _, args -> plugin.ltLogger.info(joinArgs(args)); null }
         r.registerGlobalFunction("warn") { _, args -> plugin.ltLogger.warn(joinArgs(args)); null }
         r.registerGlobalFunction("error") { _, args -> plugin.ltLogger.error(joinArgs(args)); null }
+        r.registerGlobalFunction("cancelEvent") { context, _ -> context.cancelEvent(); null }
+        r.registerGlobalFunction("isEventCancelled") { context, _ -> context.eventCancelled }
+
         r.registerGlobalFunction("debug") { _, args ->
             if (plugin.configManager.getBoolean("settings.debug", false)) plugin.ltLogger.info("[debug] " + joinArgs(args))
             null
@@ -155,14 +168,14 @@ object GlobalFunctions {
             val name = player?.name ?: target?.toString() ?: throw RuntimeError("ban() expects a player or player name")
             val reason = args.getOrNull(1)?.toString()
             runOnMain(plugin) {
-                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ban $name ${reason ?: "Banned"}")
+                Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ban name " + (reason ?: "Banned").toString().replace("\n", " "))
                 player?.kick(net.kyori.adventure.text.Component.text(reason ?: "Banned"))
             }
             null
         }
         r.registerGlobalFunction("unban") { _, args ->
             val name = args.getOrNull(0)?.toString() ?: throw RuntimeError("unban() expects a name")
-            runOnMain(plugin) { Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "pardon $name") }
+            runOnMain(plugin) { Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "pardon " + name) }
             null
         }
         r.registerGlobalFunction("execute") { _, args ->
@@ -239,14 +252,27 @@ object GlobalFunctions {
             val progress = (args.getOrNull(2) as? Number)?.toDouble() ?: 1.0
             runOnMain(plugin) {
                 val key = player.uniqueId.toString()
-                val bar = bossBars.getOrPut(key) {
-                    Bukkit.createBossBar(title, BarColor.WHITE, BarStyle.SOLID).apply { addPlayer(player) }
+                val existing = bossBars[key]
+                val bar = if (existing != null && existing.players.any { it.uniqueId == player.uniqueId }) {
+                    existing
+                } else {
+                    existing?.removeAll()
+                    Bukkit.createBossBar(title, BarColor.WHITE, BarStyle.SOLID).apply { addPlayer(player) }.also { bossBars[key] = it }
                 }
                 bar.setTitle(title)
                 bar.progress = progress.coerceIn(0.0, 1.0)
             }
             null
         }
+        r.registerGlobalFunction("removePlayerBossBar") { _, args ->
+            val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
+            runOnMain(plugin) { bossBars.remove(player.uniqueId.toString())?.removeAll() }
+            null
+        }
+    }
+
+    internal fun clearBossBar(playerId: java.util.UUID) {
+        bossBars.remove(playerId.toString())?.removeAll()
     }
 
     // ---- player/global/server/temp variables ----
@@ -331,6 +357,15 @@ object GlobalFunctions {
 
         r.registerGlobalFunction("wait") { _, args ->
             val ticks = (args.getOrNull(0) as? Number)?.toLong() ?: 0L
+            if (Bukkit.isPrimaryThread()) {
+                throw RuntimeError(
+                    "wait() blocks the thread it runs on. Calling it on the main server thread " +
+                    "(e.g. directly inside on_server_start, or any non-async event/function) would " +
+                    "freeze the entire server. Use wait() only inside an 'async function' " +
+                    "(called via runAsync), or use delay(ticks, callbackName) / repeat(times, callbackName) " +
+                    "instead, which schedule work without blocking."
+                )
+            }
             Thread.sleep(ticks * 50)
             null
         }
@@ -432,11 +467,11 @@ object GlobalFunctions {
     fun runTrackedCallback(plugin: LTLangPlugin, context: com.ltlang.runtime.ExecutionContext, callback: String) {
         val result = runCatching { context.callUserFunction(callback) }
         result.onFailure { plugin.ltLogger.error("Error in scheduled callback '$callback': ${it.message}", it) }
-        plugin.scriptManagerOrNull()?.let { scripts ->
+        if (plugin.isScriptManagerInitialized) {
             result.onSuccess {
-                ProgrammaticEvents.dispatch(plugin, scripts, "on_task_complete", mapOf("task" to callback))
+                ProgrammaticEvents.dispatch(plugin, plugin.scriptManager, "on_task_complete", mapOf("task" to callback))
             }.onFailure { error ->
-                ProgrammaticEvents.dispatch(plugin, scripts, "on_task_error", mapOf("task" to callback, "error" to (error.message ?: "unknown error")))
+                ProgrammaticEvents.dispatch(plugin, plugin.scriptManager, "on_task_error", mapOf("task" to callback, "error" to (error.message ?: "unknown error")))
             }
         }
     }

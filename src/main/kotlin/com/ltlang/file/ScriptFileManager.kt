@@ -5,6 +5,8 @@ import java.io.File
 
 class ScriptFileManager(private val plugin: LTLangPlugin) {
     val scriptsFolder = File(plugin.dataFolder, "scripts")
+    private val canonicalScriptsFolder: File
+        get() = scriptsFolder.canonicalFile
 
     fun initialize() {
         if (!plugin.dataFolder.exists()) plugin.dataFolder.mkdirs()
@@ -14,7 +16,7 @@ class ScriptFileManager(private val plugin: LTLangPlugin) {
         }
     }
 
-    fun listScripts(): List<File> = scriptsFolder.walkTopDown()
+    fun listScripts(): List<File> = canonicalScriptsFolder.walkTopDown()
         .filter { it.isFile && it.extension.equals("ltl", true) }
         .sortedBy { relativeName(it) }
         .toList()
@@ -23,12 +25,16 @@ class ScriptFileManager(private val plugin: LTLangPlugin) {
         val normalized = name.replace('\\', '/')
         if (normalized.startsWith("/") || normalized.split('/').any { it == ".." }) return null
         val fileName = if (normalized.endsWith(".ltl", true)) normalized else "$normalized.ltl"
-        val file = File(scriptsFolder, fileName).canonicalFile
-        val base = scriptsFolder.canonicalFile.toPath()
-        return if (file.toPath().startsWith(base) && file.isFile && file.extension.equals("ltl", true)) file else null
+        val base = canonicalScriptsFolder
+        val file = File(base, fileName).canonicalFile
+        return if (file.toPath().startsWith(base.toPath()) && file.isFile && file.extension.equals("ltl", true)) file else null
     }
 
-    fun relativeName(file: File): String = scriptsFolder.toPath().relativize(file.toPath()).toString().replace('\\', '/')
+    fun relativeName(file: File): String {
+        val base = canonicalScriptsFolder.toPath()
+        val target = file.canonicalFile.toPath()
+        return base.relativize(target).toString().replace('\\', '/')
+    }
 
     companion object {
         private const val DEFAULT_SCRIPT = """

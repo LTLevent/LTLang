@@ -46,6 +46,9 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
         }
     }
 
+    /** Returns whether this interpreter's script defines a function named `name` (used to find which loaded script owns a command/tab-completer handler). */
+    fun hasUserFunction(name: String): Boolean = userFunctions.containsKey(name)
+
     fun callUserFunction(name: String, args: List<Any?>, context: ExecutionContext): Any? {
         val decl = userFunctions[name] ?: throw RuntimeError("Unknown function '$name'")
         val scope = context.globalScope.child()
@@ -67,6 +70,14 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
     }
 
     private fun execute(stmt: Stmt, scope: Scope, context: ExecutionContext) {
+        try {
+            executeInner(stmt, scope, context)
+        } catch (e: RuntimeError) {
+            throw e.withPosition(stmt.line, stmt.column)
+        }
+    }
+
+    private fun executeInner(stmt: Stmt, scope: Scope, context: ExecutionContext) {
         when (stmt) {
             is ExprStmt -> evaluate(stmt.expr, scope, context)
             is VarDeclStmt -> {
@@ -289,7 +300,7 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             is IdentifierExpr -> scope.assign(target.name, newValue)
             is PropertyAccessExpr -> {
                 val instance = evaluate(target.target, scope, context)
-                setProperty(instance, target.property, newValue, context)
+                setProperty(instance, target.property, newValue, context, target.target)
             }
             is IndexAccessExpr -> {
                 val collection = evaluate(target.target, scope, context)
@@ -309,8 +320,26 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
     }
 
     fun evaluate(expr: Expr, scope: Scope, context: ExecutionContext): Any? {
+        try {
+            return evaluateInner(expr, scope, context)
+        } catch (e: RuntimeError) {
+            throw e.withPosition(expr.line, expr.column)
+        }
+    }
+
+    private fun evaluateInner(expr: Expr, scope: Scope, context: ExecutionContext): Any? {
         return when (expr) {
             is LiteralExpr -> expr.value
+            is InterpolatedStringExpr -> {
+                val sb = StringBuilder()
+                for (part in expr.parts) {
+                    sb.append(
+                        if (part is LiteralExpr && part.value is String) part.value
+                        else stringify(evaluate(part, scope, context))
+                    )
+                }
+                sb.toString()
+            }
             is IdentifierExpr -> {
                 if (scope.has(expr.name)) scope.get(expr.name)
                 else if (userFunctions.containsKey(expr.name) || asyncFunctionNames.contains(expr.name) || registry.hasGlobalFunction(expr.name)) expr.name
@@ -328,7 +357,7 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             }
             is PropertyAccessExpr -> {
                 val target = evaluate(expr.target, scope, context)
-                getProperty(target, expr.property, context)
+                getProperty(target, expr.property, context, expr.target)
             }
             is IndexAccessExpr -> {
                 val target = evaluate(expr.target, scope, context)
@@ -529,10 +558,13 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             is String -> builtinStringMethod(target, expr.method, args)?.let { return it.value }
         }
 
+        if (target == null) {
+            throw RuntimeError("Cannot call '${expr.method}()' on '${describe(expr.target)}' because it is null")
+        }
         val typeName = resolveTypeName(target)
         val handler = typeName?.let { registry.type(it) }
         val method = handler?.findMethod(expr.method)
-            ?: throw RuntimeError("No method '${expr.method}' on type '${typeName ?: target?.javaClass?.simpleName}'")
+            ?: throw RuntimeError("No method '${expr.method}' on type '${typeName ?: target.javaClass.simpleName}'")
         val rawInstance = unwrap(target)
         return method.invoke(context, rawInstance, args)
     }
@@ -568,12 +600,11 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
 
     // ---- property / index access ----
 
-    private fun getProperty(target: Any?, name: String, context: ExecutionContext): Any? {
+    private fun getProperty(target: Any?, name: String, context: ExecutionContext, sourceExpr: Expr? = null): Any? {
         if (target is EventHandle) {
             return when (name) {
-                "cancel" -> { context.cancelEvent(); null }
                 "cancelled", "isCancelled" -> context.eventCancelled
-                else -> throw RuntimeError("Event object has no property '$name'")
+                else -> throw RuntimeError("Event object has no property '$name'; did you mean to call event.cancel()?")
             }
         }
         if (target is LTMap) {
@@ -581,18 +612,21 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
         }
         if (target is LTInstance) {
             if (target.fields.containsKey(name)) return target.fields[name]
-            // allow reading a method as a bound-callable value (e.g. passing `instance.method` to delay())
             target.ltClass.findMethod(name)?.let { return BoundMethod(target, it.second, it.first) }
             throw RuntimeError("No field or method '$name' on class '${target.ltClass.name}'")
         }
-        val typeName = resolveTypeName(target) ?: throw RuntimeError("Cannot read property '$name' of ${target?.javaClass?.simpleName ?: "null"}")
+        if (target == null) {
+            val where = sourceExpr?.let { describe(it) } ?: "value"
+            throw RuntimeError("Cannot read property '$name' of '$where' because it is null")
+        }
+        val typeName = resolveTypeName(target) ?: throw RuntimeError("Cannot read property '$name' of ${target.javaClass.simpleName}")
         val handler = registry.type(typeName) ?: throw RuntimeError("Unknown type '$typeName'")
         val getter = handler.findProperty(name)
             ?: throw RuntimeError("No property '$name' on type '$typeName'")
         return getter.get(context, unwrap(target))
     }
 
-    private fun setProperty(target: Any?, name: String, value: Any?, context: ExecutionContext) {
+    private fun setProperty(target: Any?, name: String, value: Any?, context: ExecutionContext, sourceExpr: Expr? = null) {
         if (target is LTMap) {
             target.entries[name] = value
             return
@@ -601,7 +635,11 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             target.fields[name] = value
             return
         }
-        val typeName = resolveTypeName(target) ?: throw RuntimeError("Cannot set property '$name' of ${target?.javaClass?.simpleName ?: "null"}")
+        if (target == null) {
+            val where = sourceExpr?.let { describe(it) } ?: "value"
+            throw RuntimeError("Cannot set property '$name' of '$where' because it is null")
+        }
+        val typeName = resolveTypeName(target) ?: throw RuntimeError("Cannot set property '$name' of ${target.javaClass.simpleName}")
         val handler = registry.type(typeName) ?: throw RuntimeError("Unknown type '$typeName'")
         val setter = handler.findSetter(name)
             ?: throw RuntimeError("Property '$name' on type '$typeName' is not settable")

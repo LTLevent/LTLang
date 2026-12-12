@@ -15,43 +15,48 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
             sender.sendMessage(prefix + ChatColor.RED + "You don't have permission.")
             return true
         }
-        if (args.isEmpty()) return info(sender)
-        when (args[0].lowercase()) {
-            "info" -> info(sender)
-            "version" -> sender.sendMessage(prefix + "Version: ${plugin.description.version}")
-            "help" -> help(sender)
-            "list" -> {
-                val names = plugin.scriptManager.loadedNames()
-                sender.sendMessage(prefix + "Loaded scripts (${names.size}): ${names.joinToString(", ").ifEmpty { "none" }}")
-                val disabled = plugin.scriptManager.disabledNames()
-                if (disabled.isNotEmpty()) sender.sendMessage(prefix + "Disabled: ${disabled.joinToString(", ")}")
-            }
-            "reload" -> {
-                if (args.size >= 2) {
-                    val ok = plugin.scriptManager.reload(args[1])
-                    sender.sendMessage(prefix + if (ok) "Reloaded '${args[1]}'." else ChatColor.RED.toString() + "Could not reload '${args[1]}'. Check the console.")
-                } else {
-                    val result = plugin.scriptManager.reloadAll()
-                    sender.sendMessage(prefix + "Reload complete: ${result.loaded} loaded, ${result.failed} failed.")
+        try {
+            if (args.isEmpty()) return info(sender)
+            when (args[0].lowercase()) {
+                "info" -> info(sender)
+                "version" -> sender.sendMessage(prefix + "Version: ${plugin.description.version}")
+                "help" -> help(sender)
+                "list" -> {
+                    val names = plugin.scriptManager.loadedNames()
+                    sender.sendMessage(prefix + "Loaded scripts (${names.size}): ${names.joinToString(", ").ifEmpty { "none" }}")
+                    val disabled = plugin.scriptManager.disabledNames()
+                    if (disabled.isNotEmpty()) sender.sendMessage(prefix + "Disabled: ${disabled.joinToString(", ")}")
                 }
+                "reload" -> {
+                    if (args.size >= 2) {
+                        val ok = plugin.scriptManager.reload(args[1])
+                        sender.sendMessage(prefix + if (ok) "Reloaded '${args[1]}'." else ChatColor.RED.toString() + "Could not reload '${args[1]}': ${plugin.scriptManager.lastError ?: "check the console"}.")
+                    } else {
+                        val result = plugin.scriptManager.reloadAll()
+                        sender.sendMessage(prefix + "Reload complete: ${result.loaded} loaded, ${result.failed} failed.")
+                    }
+                }
+                "load" -> {
+                    if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang load <file>")
+                    else sender.sendMessage(prefix + if (plugin.scriptManager.load(args[1])) "Loaded '${args[1]}'." else ChatColor.RED.toString() + "Could not load '${args[1]}': ${plugin.scriptManager.lastError ?: "check the file and console"}.")
+                }
+                "unload" -> {
+                    if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang unload <file>")
+                    else sender.sendMessage(prefix + if (plugin.scriptManager.unload(args[1])) "Unloaded '${args[1]}'." else ChatColor.RED.toString() + "Script is not loaded or file was not found.")
+                }
+                "disable" -> {
+                    if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang disable <file>")
+                    else sender.sendMessage(prefix + if (plugin.scriptManager.disable(args[1])) "Disabled '${args[1]}'." else ChatColor.RED.toString() + "Script file was not found.")
+                }
+                "enable" -> {
+                    if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang enable <file>")
+                    else sender.sendMessage(prefix + if (plugin.scriptManager.enable(args[1])) "Enabled '${args[1]}'." else ChatColor.RED.toString() + "Could not enable '${args[1]}': ${plugin.scriptManager.lastError ?: "check the console"}.")
+                }
+                else -> help(sender)
             }
-            "load" -> {
-                if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang load <file>")
-                else sender.sendMessage(prefix + if (plugin.scriptManager.load(args[1])) "Loaded '${args[1]}'." else ChatColor.RED.toString() + "Could not load '${args[1]}'. Check the file and console.")
-            }
-            "unload" -> {
-                if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang unload <file>")
-                else sender.sendMessage(prefix + if (plugin.scriptManager.unload(args[1])) "Unloaded '${args[1]}'." else ChatColor.RED.toString() + "Script is not loaded or file was not found.")
-            }
-            "disable" -> {
-                if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang disable <file>")
-                else sender.sendMessage(prefix + if (plugin.scriptManager.disable(args[1])) "Disabled '${args[1]}'." else ChatColor.RED.toString() + "Script file was not found.")
-            }
-            "enable" -> {
-                if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang enable <file>")
-                else sender.sendMessage(prefix + if (plugin.scriptManager.enable(args[1])) "Enabled '${args[1]}'." else ChatColor.RED.toString() + "Could not enable '${args[1]}'. Check the console.")
-            }
-            else -> help(sender)
+        } catch (e: Exception) {
+            plugin.ltLogger.error("Unexpected error handling '/ltlang ${args.joinToString(" ")}': ${e.message}", e)
+            sender.sendMessage(prefix + ChatColor.RED + "An unexpected error occurred. Check the console for details.")
         }
         return true
     }
@@ -76,8 +81,13 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
         if (!sender.hasPermission("ltlang.admin")) return emptyList()
         if (args.size == 1) return listOf("info", "reload", "load", "unload", "disable", "enable", "list", "version", "help").filter { it.startsWith(args[0], true) }
         if (args.size == 2 && args[0].lowercase() in setOf("reload", "load", "unload", "disable", "enable")) {
-            val names = plugin.fileManager.listScripts().map { plugin.fileManager.relativeName(it).removeSuffix(".ltl") }
-            return names.filter { it.startsWith(args[1], true) }
+            return try {
+                val names = plugin.fileManager.listScripts().map { plugin.fileManager.relativeName(it).removeSuffix(".ltl") }
+                names.filter { it.startsWith(args[1], true) }
+            } catch (e: Exception) {
+                plugin.ltLogger.error("Unexpected error completing '/ltlang ${args[0]}': ${e.message}", e)
+                emptyList()
+            }
         }
         return emptyList()
     }

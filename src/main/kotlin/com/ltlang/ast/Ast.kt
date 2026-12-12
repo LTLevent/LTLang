@@ -9,6 +9,13 @@ sealed class Expr : Node()
 
 class LiteralExpr(val value: Any?) : Expr()
 
+/**
+ * A string literal containing one or more `%expr%` or `{expr}` placeholders.
+ * `parts` alternates plain text segments (as LiteralExpr) and embedded
+ * expressions to be evaluated and stringified at runtime, in source order.
+ */
+class InterpolatedStringExpr(val parts: List<Expr>) : Expr()
+
 class IdentifierExpr(val name: String) : Expr()
 
 class EventRefExpr : Expr()

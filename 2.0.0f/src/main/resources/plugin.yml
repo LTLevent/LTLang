@@ -1,0 +1,16 @@
+name: LTLang
+version: '${version}'
+main: com.ltlang.LTLangPlugin
+api-version: '1.21.11'
+author: LTLevent
+description: Embeddable indentation-based scripting engine for Paper.
+commands:
+  ltlang:
+    description: LTLang administration command
+    usage: /ltlang <info|reload|load|unload|disable|enable|list|scripts|events|modules|compile|check|validate|inspect|dump|docs|version|help>
+    aliases: [ltl]
+    permission: ltlang.admin
+permissions:
+  ltlang.admin:
+    description: Allows administration of LTLang scripts
+    default: op

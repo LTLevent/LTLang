@@ -20,10 +20,10 @@ class LTLangPlugin : JavaPlugin() {
         private set
     lateinit var scriptManager: ScriptManager
         private set
+    val isScriptManagerInitialized: Boolean
+        get() = ::scriptManager.isInitialized
     lateinit var eventBridge: EventBridge
         private set
-
-    fun scriptManagerOrNull(): ScriptManager? = if (::scriptManager.isInitialized) scriptManager else null
 
     override fun onEnable() {
         ltLogger = LTLogger(this)
@@ -47,6 +47,7 @@ class LTLangPlugin : JavaPlugin() {
             logger.info("LTLang enabled: automatic script loading is disabled in config.yml.")
         }
         ProgrammaticEvents.dispatch(this, scriptManager, "on_server_start")
+        ProgrammaticEvents.dispatch(this, scriptManager, "on_enable")
     }
 
     override fun onDisable() {

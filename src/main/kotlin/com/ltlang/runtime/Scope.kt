@@ -59,4 +59,42 @@ class Scope(val parent: Scope? = null) {
     fun child(): Scope = Scope(this)
 }
 
-class RuntimeError(message: String) : RuntimeException(message)
+/**
+ * A runtime error raised while executing a script. `line`/`column` are
+ * filled in by the interpreter's statement/expression dispatch (see
+ * Interpreter.execute/evaluate) when the error is raised from code that
+ * knows which AST node it was evaluating, so error messages can point at
+ * "script.ltlang:12" instead of only a bare message. `scriptName` is filled
+ * in by whatever caught the error at the top level (ScriptManager,
+ * EventBridge, ProgrammaticEvents), since the interpreter itself doesn't
+ * know which file it's running.
+ */
+class RuntimeError(
+    message: String,
+    var line: Int = 0,
+    var column: Int = 0,
+    var scriptName: String? = null
+) : RuntimeException(message) {
+
+    /** Returns a copy of this error with position info filled in, if it isn't already set. */
+    fun withPosition(line: Int, column: Int): RuntimeError {
+        if (this.line != 0) return this
+        return RuntimeError(message ?: "", line, column, scriptName)
+    }
+
+    fun withScriptName(name: String): RuntimeError {
+        if (this.scriptName != null) return this
+        return RuntimeError(message ?: "", line, column, name)
+    }
+
+    /** A formatted, human-readable description: "script.ltlang:12:4: message". */
+    fun describe(): String {
+        val location = when {
+            scriptName != null && line != 0 -> "$scriptName:$line:$column: "
+            scriptName != null -> "$scriptName: "
+            line != 0 -> "line $line: "
+            else -> ""
+        }
+        return "$location${message ?: "Unknown error"}"
+    }
+}

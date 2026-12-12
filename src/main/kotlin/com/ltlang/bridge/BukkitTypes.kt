@@ -72,6 +72,14 @@ object BukkitTypes {
         ProtocolApiStub.register(plugin)
         SerializationApi.register(plugin)
         FileApi.register(plugin)
+        LocationVectorApi.register(plugin)
+        ItemApi.register(plugin)
+        EffectsApi.register(plugin)
+        ExtendedEntityBlockApi.register(plugin)
+        GeneralUtilApi.register(plugin)
+        InventoryExtendedApi.register(plugin)
+        CommandApi.register(plugin)
+        HashApi.register(plugin)
     }
 
     private fun runOnMain(plugin: LTLangPlugin, action: () -> Unit) {

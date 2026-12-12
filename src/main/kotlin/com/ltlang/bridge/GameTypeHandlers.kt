@@ -141,7 +141,7 @@ object GameTypeHandlers {
                 val player = instance as Player
                 val reason = args.getOrNull(0)?.toString()
                 GlobalFunctions.runOnMain(plugin) {
-                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ban ${player.name} ${reason ?: "Banned"}")
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "ban player.name " + (reason ?: "Banned").toString().replace("\n", " "))
                     player.kick(net.kyori.adventure.text.Component.text(reason ?: "Banned"))
                 }
                 null
@@ -204,7 +204,7 @@ object GameTypeHandlers {
             .method("setPlayerListName") { _, instance, args ->
                 val player = instance as Player
                 val name = args.getOrNull(0)?.toString() ?: ""
-                GlobalFunctions.runOnMain(plugin) { player.setPlayerListName(name) }
+                GlobalFunctions.runOnMain(plugin) { player.setPlayerListName(name )}
                 null
             }
             .method("setDisplayName") { _, instance, args ->
@@ -297,11 +297,8 @@ object GameTypeHandlers {
                 val world = instance as World
                 val ruleName = args.getOrNull(0)?.toString() ?: throw RuntimeError("setGameRule() expects a rule name")
                 val valueText = args.getOrNull(1)?.toString() ?: throw RuntimeError("setGameRule() expects a value")
-                GlobalFunctions.runOnMain(plugin) {
-                    if (!world.setGameRuleValue(ruleName, valueText)) {
-                        throw RuntimeError("Unknown or invalid game rule '$ruleName'")
-                    }
-                }
+                val rule: org.bukkit.GameRule<Any> = org.bukkit.GameRule.getByName<Any>(ruleName) ?: throw RuntimeError("Unknown game rule '$ruleName'")
+                GlobalFunctions.runOnMain(plugin) { setGameRuleValueFromString(world, rule, valueText) }
                 null
             }
             .method("save") { _, instance, _ -> GlobalFunctions.runOnMain(plugin) { (instance as World).save() }; null }
@@ -417,6 +414,7 @@ object GameTypeHandlers {
             .property("type") { _, instance -> (instance as ItemStack).type.name }
             .property("amount") { _, instance -> (instance as ItemStack).amount.toLong() }
         r.registerType(itemType)
+        r.registerTypeResolver { value -> if (value is ItemStack) "item" else null }
     }
 
     // ---- EntityAPI ----

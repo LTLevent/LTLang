@@ -1,0 +1,7 @@
+settings:
+  load-scripts-on-start: true
+  log-script-loads: true
+  log-runtime-errors: true
+  max-loop-steps: 2000000
+  max-call-depth: 256
+  script-timeout-ms: 5000

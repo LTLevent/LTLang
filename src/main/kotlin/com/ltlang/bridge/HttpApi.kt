@@ -143,13 +143,13 @@ object HttpApi {
             GlobalFunctions.runOnMain(plugin) {
                 response.onSuccess { result ->
                     context.callUserFunction(callback, listOf(result))
-                    plugin.scriptManagerOrNull()?.let { scripts ->
-                        ProgrammaticEvents.dispatch(plugin, scripts, "on_http_response", mapOf("response" to result, "url" to url))
+                    if (plugin.isScriptManagerInitialized) {
+                        ProgrammaticEvents.dispatch(plugin, plugin.scriptManager, "on_http_response", mapOf("response" to result, "url" to url))
                     }
                 }.onFailure { error ->
                     plugin.ltLogger.error("Async HTTP callback error: ${error.message}", error)
-                    plugin.scriptManagerOrNull()?.let { scripts ->
-                        ProgrammaticEvents.dispatch(plugin, scripts, "on_http_error", mapOf("error" to (error.message ?: "unknown error"), "url" to url))
+                    if (plugin.isScriptManagerInitialized) {
+                        ProgrammaticEvents.dispatch(plugin, plugin.scriptManager, "on_http_error", mapOf("error" to (error.message ?: "unknown error"), "url" to url))
                     }
                 }
             }
