@@ -1,0 +1,441 @@
+var shopInitialized = false
+var vaultChecked = false
+var useVault = false
+
+function checkEconomyMode():
+    if not vaultChecked:
+        vaultChecked = true
+        if isVaultAvailable():
+            useVault = true
+        else:
+            useVault = false
+
+function getMoney(player):
+    checkEconomyMode()
+    if useVault:
+        var vBal = getBalance(player)
+        if vBal != null:
+            return float(vBal)
+    if hasPlayerVar(player, "shop_balance"):
+        return float(getPlayerVar(player, "shop_balance"))
+    return 0.0
+
+function setMoney(player, amount):
+    checkEconomyMode()
+    var safeAmount = float(amount)
+    if safeAmount < 0.0:
+        safeAmount = 0.0
+    if useVault:
+        var vBal = getBalance(player)
+        if vBal != null:
+            setBalance(player, safeAmount)
+            return
+    setPlayerVar(player, "shop_balance", safeAmount)
+    savePlayerVars(player)
+
+function addMoney(player, amount):
+    var current = getMoney(player)
+    setMoney(player, current + float(amount))
+
+function takeMoney(player, amount):
+    var current = getMoney(player)
+    var cost = float(amount)
+    if current < cost:
+        return false
+    setMoney(player, current - cost)
+    return true
+
+function formatMoney(amount):
+    var whole = floor(float(amount))
+    var raw = str(whole)
+    var totalLen = len(raw)
+    if totalLen <= 3:
+        return raw
+    var out = ""
+    var counter = 0
+    var i = totalLen - 1
+    while i >= 0:
+        if counter > 0 and counter % 3 == 0:
+            out = "," + out
+        out = charAt(raw, i) + out
+        counter = counter + 1
+        i = i - 1
+    return out
+
+function getCategoryTitle(catKey):
+    if catKey == "end":
+        return "End"
+    if catKey == "nether":
+        return "Nether"
+    if catKey == "pvp":
+        return "Utility & PvP"
+    if catKey == "food":
+        return "Food"
+    return "Shop"
+
+function getCategoryItems(catKey):
+    if catKey == "end":
+        return [
+            {"mat": "ENDER_PEARL", "name": "Ender Pearl", "price": 150},
+            {"mat": "END_CRYSTAL", "name": "End Crystal", "price": 2500},
+            {"mat": "END_STONE", "name": "End Stone", "price": 25},
+            {"mat": "END_ROD", "name": "End Rod", "price": 120},
+            {"mat": "CHORUS_FRUIT", "name": "Chorus Fruit", "price": 80},
+            {"mat": "SHULKER_SHELL", "name": "Shulker Shell", "price": 3500},
+            {"mat": "SHULKER_BOX", "name": "Shulker Box", "price": 7500},
+            {"mat": "DRAGON_BREATH", "name": "Dragon's Breath", "price": 1200},
+            {"mat": "ELYTRA", "name": "Elytra", "price": 50000},
+            {"mat": "PURPUR_BLOCK", "name": "Purpur Block", "price": 40}
+        ]
+    if catKey == "nether":
+        return [
+            {"mat": "BLAZE_ROD", "name": "Blaze Rod", "price": 250},
+            {"mat": "NETHER_WART", "name": "Nether Wart", "price": 60},
+            {"mat": "QUARTZ", "name": "Nether Quartz", "price": 35},
+            {"mat": "GLOWSTONE", "name": "Glowstone", "price": 75},
+            {"mat": "MAGMA_CREAM", "name": "Magma Cream", "price": 180},
+            {"mat": "GHAST_TEAR", "name": "Ghast Tear", "price": 650},
+            {"mat": "SOUL_SAND", "name": "Soul Sand", "price": 45},
+            {"mat": "NETHERRACK", "name": "Netherrack", "price": 15},
+            {"mat": "CRYING_OBSIDIAN", "name": "Crying Obsidian", "price": 450},
+            {"mat": "ANCIENT_DEBRIS", "name": "Ancient Debris", "price": 12000}
+        ]
+    if catKey == "pvp":
+        return [
+            {"mat": "TOTEM_OF_UNDYING", "name": "Totem of Undying", "price": 8500},
+            {"mat": "OBSIDIAN", "name": "Obsidian", "price": 120},
+            {"mat": "RESPAWN_ANCHOR", "name": "Respawn Anchor", "price": 3200},
+            {"mat": "EXPERIENCE_BOTTLE", "name": "Bottle o' Enchanting", "price": 95},
+            {"mat": "ENDER_CHEST", "name": "Ender Chest", "price": 1500},
+            {"mat": "COBWEB", "name": "Cobweb", "price": 220},
+            {"mat": "TNT", "name": "TNT", "price": 300},
+            {"mat": "FIREWORK_ROCKET", "name": "Firework Rocket", "price": 65},
+            {"mat": "WATER_BUCKET", "name": "Water Bucket", "price": 150},
+            {"mat": "LAVA_BUCKET", "name": "Lava Bucket", "price": 200},
+            {"mat": "ANVIL", "name": "Anvil", "price": 900},
+            {"mat": "CROSSBOW", "name": "Crossbow", "price": 450}
+        ]
+    if catKey == "food":
+        return [
+            {"mat": "GOLDEN_CARROT", "name": "Golden Carrot", "price": 60},
+            {"mat": "COOKED_BEEF", "name": "Steak", "price": 30},
+            {"mat": "GOLDEN_APPLE", "name": "Golden Apple", "price": 850},
+            {"mat": "ENCHANTED_GOLDEN_APPLE", "name": "Enchanted Golden Apple", "price": 15000},
+            {"mat": "COOKED_PORKCHOP", "name": "Cooked Porkchop", "price": 28},
+            {"mat": "BAKED_POTATO", "name": "Baked Potato", "price": 15},
+            {"mat": "BREAD", "name": "Bread", "price": 12},
+            {"mat": "PUMPKIN_PIE", "name": "Pumpkin Pie", "price": 25},
+            {"mat": "COOKED_SALMON", "name": "Cooked Salmon", "price": 22},
+            {"mat": "SUSPICIOUS_STEW", "name": "Suspicious Stew", "price": 110}
+        ]
+    return []
+
+function createGuiButton(mat, amount, displayName, loreLines):
+    var stack = item(mat, amount)
+    stack.setDisplayName(color(displayName))
+    var coloredLore = []
+    for line in loreLines:
+        coloredLore.add(color(line))
+    stack.setLore(coloredLore)
+    return stack
+
+function openMainShop(player):
+    var balText = formatMoney(getMoney(player))
+    var inv = createInventory(27, color("&8&lDONUT SHOP"))
+    var filler = createGuiButton("BLACK_STAINED_GLASS_PANE", 1, " ", [])
+
+    for slot in range(0, 27):
+        inv.setItem(slot, filler)
+
+    var endIcon = createGuiButton("END_STONE", 1, "&5&lEND SHOP", [
+        "&7Browse End dimension items",
+        "&8• &fEnder Pearls, Elytra, Shulkers",
+        "",
+        "&eClick to open category!"
+    ])
+    var netherIcon = createGuiButton("NETHERRACK", 1, "&c&lNETHER SHOP", [
+        "&7Browse Nether dimension items",
+        "&8• &fBlaze Rods, Quartz, Debris",
+        "",
+        "&eClick to open category!"
+    ])
+    var pvpIcon = createGuiButton("TOTEM_OF_UNDYING", 1, "&b&lUTILITY & PVP", [
+        "&7Browse combat & utility gear",
+        "&8• &fTotems, Obsidian, Anchors, XP",
+        "",
+        "&eClick to open category!"
+    ])
+    var foodIcon = createGuiButton("GOLDEN_CARROT", 1, "&6&lFOOD SHOP", [
+        "&7Browse saturation & healing food",
+        "&8• &fGolden Carrots, Gapples, Steak",
+        "",
+        "&eClick to open category!"
+    ])
+    var balanceIcon = createGuiButton("EMERALD", 1, "&a&lYOUR BALANCE", [
+        "&7Balance: &a$" + balText,
+        "",
+        "&7Select a category above to shop."
+    ])
+
+    inv.setItem(10, endIcon)
+    inv.setItem(12, netherIcon)
+    inv.setItem(14, pvpIcon)
+    inv.setItem(16, foodIcon)
+    inv.setItem(22, balanceIcon)
+
+    setPlayerVar(player, "shop_switching", true)
+    inv.open(player)
+    setPlayerVar(player, "shop_switching", false)
+    setPlayerVar(player, "shop_view", "MAIN")
+    setPlayerVar(player, "shop_cat", "")
+    setPlayerVar(player, "shop_item_idx", -1)
+
+function openCategoryShop(player, catKey):
+    var catName = getCategoryTitle(catKey)
+    var entries = getCategoryItems(catKey)
+    var balText = formatMoney(getMoney(player))
+    var inv = createInventory(36, color("&8&lSHOP &8» &f&l" + catName))
+    var border = createGuiButton("BLACK_STAINED_GLASS_PANE", 1, " ", [])
+    var emptySlot = createGuiButton("GRAY_STAINED_GLASS_PANE", 1, " ", [])
+
+    for slot in range(0, 9):
+        inv.setItem(slot, border)
+    for slot in range(9, 27):
+        inv.setItem(slot, emptySlot)
+    for slot in range(27, 36):
+        inv.setItem(slot, border)
+
+    var total = len(entries)
+    for i in range(0, total):
+        if i < 18:
+            var entry = entries[i]
+            var priceText = formatMoney(entry["price"])
+            var icon = createGuiButton(entry["mat"], 1, "&f&l" + entry["name"], [
+                "&8Category: &7" + catName,
+                "",
+                "&7Price (1x): &a$" + priceText,
+                "&7Balance: &e$" + balText,
+                "",
+                "&eClick to buy!"
+            ])
+            inv.setItem(9 + i, icon)
+
+    var backBtn = createGuiButton("ARROW", 1, "&c&lBACK", [
+        "&7Return to main categories"
+    ])
+    var balBtn = createGuiButton("EMERALD", 1, "&a&lBALANCE: &f$" + balText, [
+        "&7Click an item above to purchase"
+    ])
+    var closeBtn = createGuiButton("BARRIER", 1, "&4&lCLOSE", [
+        "&7Close the shop menu"
+    ])
+
+    inv.setItem(27, backBtn)
+    inv.setItem(31, balBtn)
+    inv.setItem(35, closeBtn)
+
+    setPlayerVar(player, "shop_switching", true)
+    inv.open(player)
+    setPlayerVar(player, "shop_switching", false)
+    setPlayerVar(player, "shop_view", "CATEGORY")
+    setPlayerVar(player, "shop_cat", catKey)
+    setPlayerVar(player, "shop_item_idx", -1)
+
+function openConfirmMenu(player, catKey, itemIdx):
+    var entries = getCategoryItems(catKey)
+    if itemIdx < 0 or itemIdx >= len(entries):
+        openCategoryShop(player, catKey)
+        return
+
+    var entry = entries[itemIdx]
+    var priceText = formatMoney(entry["price"])
+    var balText = formatMoney(getMoney(player))
+    var inv = createInventory(27, color("&8&lCONFIRM PURCHASE"))
+
+    var divider = createGuiButton("BLACK_STAINED_GLASS_PANE", 1, " ", [])
+    for slot in range(0, 27):
+        inv.setItem(slot, divider)
+
+    var cancelPane = createGuiButton("RED_STAINED_GLASS_PANE", 1, "&c&lCANCEL", [
+        "&7Return to &f" + getCategoryTitle(catKey) + " &7shop"
+    ])
+    var confirmPane = createGuiButton("LIME_STAINED_GLASS_PANE", 1, "&a&lCONFIRM (+1)", [
+        "&7Buy &f1x " + entry["name"],
+        "&7Cost: &a$" + priceText,
+        "",
+        "&eClick to confirm purchase!"
+    ])
+
+    var cancelSlots = [0, 1, 2, 9, 10, 11, 18, 19, 20]
+    for s in cancelSlots:
+        inv.setItem(s, cancelPane)
+
+    var confirmSlots = [6, 7, 8, 15, 16, 17, 24, 25, 26]
+    for s in confirmSlots:
+        inv.setItem(s, confirmPane)
+
+    var previewItem = createGuiButton(entry["mat"], 1, "&e&l" + entry["name"] + " &7(1x)", [
+        "&7Unit Price: &a$" + priceText,
+        "&7Your Balance: &e$" + balText,
+        "",
+        "&aClick green panes to buy 1x",
+        "&cClick red panes to go back"
+    ])
+    var balBtn = createGuiButton("EMERALD", 1, "&a&lBALANCE: &f$" + balText, [
+        "&7Each confirmation gives &f1x &7item"
+    ])
+
+    inv.setItem(13, previewItem)
+    inv.setItem(22, balBtn)
+
+    setPlayerVar(player, "shop_switching", true)
+    inv.open(player)
+    setPlayerVar(player, "shop_switching", false)
+    setPlayerVar(player, "shop_view", "CONFIRM")
+    setPlayerVar(player, "shop_cat", catKey)
+    setPlayerVar(player, "shop_item_idx", itemIdx)
+
+function handlePurchaseConfirm(player, playerInv, catKey, itemIdx):
+    var entries = getCategoryItems(catKey)
+    if itemIdx < 0 or itemIdx >= len(entries):
+        openCategoryShop(player, catKey)
+        return
+
+    var entry = entries[itemIdx]
+    var price = float(entry["price"])
+    var paid = takeMoney(player, price)
+
+    if not paid:
+        var needed = formatMoney(price)
+        var current = formatMoney(getMoney(player))
+        send(player, color("&c[Shop] &fYou don't have enough money! Need &a$" + needed + " &f(Balance: &e$" + current + "&f)."))
+        playToPlayer(player, "ENTITY_VILLAGER_NO", 1.0, 1.0)
+        return
+
+    var reward = item(entry["mat"], 1)
+    playerInv.addItem(reward)
+
+    var newBalText = formatMoney(getMoney(player))
+    var priceText = formatMoney(price)
+    actionBar(player, color("&a&l+1 " + entry["name"] + " &7(-$" + priceText + ") &8| &eBalance: $" + newBalText))
+    playToPlayer(player, "ENTITY_EXPERIENCE_ORB_PICKUP", 1.0, 1.35)
+    playToPlayer(player, "BLOCK_NOTE_BLOCK_PLING", 0.7, 1.8)
+    openConfirmMenu(player, catKey, itemIdx)
+
+function isCancelSlot(slot):
+    return slot == 0 or slot == 1 or slot == 2 or slot == 9 or slot == 10 or slot == 11 or slot == 18 or slot == 19 or slot == 20
+
+function isConfirmSlot(slot):
+    return slot == 6 or slot == 7 or slot == 8 or slot == 15 or slot == 16 or slot == 17 or slot == 24 or slot == 25 or slot == 26
+
+event on_inventory_click(player, inventory, clickedInventory, bottomInventory, item, cursor, slot, rawSlot, click, action, hotbarButton, shiftClick, slotType, isLeftClick, isRightClick, title, viewers):
+    if not hasPlayerVar(player, "shop_view"):
+        return
+
+    var view = str(getPlayerVar(player, "shop_view"))
+    if view == "NONE" or isEmpty(view):
+        return
+
+    cancelEvent()
+
+    var topSize = 27
+    if view == "CATEGORY":
+        topSize = 36
+
+    if rawSlot < 0 or rawSlot >= topSize:
+        return
+
+    if view == "MAIN":
+        if rawSlot == 10:
+            playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 1.2)
+            openCategoryShop(player, "end")
+        elseif rawSlot == 12:
+            playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 1.2)
+            openCategoryShop(player, "nether")
+        elseif rawSlot == 14:
+            playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 1.2)
+            openCategoryShop(player, "pvp")
+        elseif rawSlot == 16:
+            playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 1.2)
+            openCategoryShop(player, "food")
+        return
+
+    if view == "CATEGORY":
+        var catKey = str(getPlayerVar(player, "shop_cat"))
+        if rawSlot == 27:
+            playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 1.0)
+            openMainShop(player)
+            return
+        if rawSlot == 35:
+            playToPlayer(player, "BLOCK_CHEST_CLOSE", 0.8, 1.0)
+            setPlayerVar(player, "shop_switching", false)
+            setPlayerVar(player, "shop_view", "NONE")
+            inventory.close(player)
+            return
+        if rawSlot >= 9 and rawSlot <= 26:
+            var idx = rawSlot - 9
+            var entries = getCategoryItems(catKey)
+            if idx >= 0 and idx < len(entries):
+                playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 1.3)
+                openConfirmMenu(player, catKey, idx)
+        return
+
+    if view == "CONFIRM":
+        var catKey = str(getPlayerVar(player, "shop_cat"))
+        var itemIdx = int(getPlayerVar(player, "shop_item_idx"))
+        if isCancelSlot(rawSlot):
+            playToPlayer(player, "UI_BUTTON_CLICK", 0.9, 0.9)
+            openCategoryShop(player, catKey)
+            return
+        if isConfirmSlot(rawSlot):
+            handlePurchaseConfirm(player, bottomInventory, catKey, itemIdx)
+            return
+
+event on_inventory_close(player, inventory, bottomInventory, reason, title, viewers):
+    if hasPlayerVar(player, "shop_switching") and getPlayerVar(player, "shop_switching") == true:
+        setPlayerVar(player, "shop_switching", false)
+        return
+    if hasPlayerVar(player, "shop_view"):
+        setPlayerVar(player, "shop_view", "NONE")
+
+function grantOpTestMoney(player):
+    if isOp(player):
+        addMoney(player, 1000000)
+        var balText = formatMoney(getMoney(player))
+        send(player, color("&a[Shop] &fYou received &a$1,000,000 &fOP test balance! &7(Current: &e$" + balText + "&7)"))
+        playToPlayer(player, "ENTITY_PLAYER_LEVELUP", 0.9, 1.2)
+
+function onShopCommand(sender, command):
+    if sender == null:
+        print("[Shop] Only players can open the shop GUI.")
+        return
+    playToPlayer(sender, "BLOCK_CHEST_OPEN", 0.8, 1.15)
+    openMainShop(sender)
+
+function initShop():
+    if shopInitialized:
+        return
+    shopInitialized = true
+
+    if getSlashCommand("shop") == null:
+        registerSlashCommand("shop", "Opens the DonutSMP-style server shop.", "onShopCommand")
+        setSlashCommandDescription("shop", "Opens the DonutSMP-style server shop.")
+        setSlashCommandUsage("shop", "/shop")
+        setSlashCommandPlayerOnly("shop", true)
+
+    for p in getOnlinePlayers():
+        loadPlayerVars(p)
+        grantOpTestMoney(p)
+
+    print("[Shop] DonutSMP-style shop loaded! Type /shop to open.")
+
+event on_join(player, joinMessage):
+    loadPlayerVars(player)
+    if isOp(player) and not hasPlayerVar(player, "shop_op_rewarded"):
+        setPlayerVar(player, "shop_op_rewarded", true)
+        grantOpTestMoney(player)
+
+event on_enable():
+    initShop()
+
+initShop()
