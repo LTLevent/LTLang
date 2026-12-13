@@ -1,0 +1,528 @@
+var isGameRunning = false
+var gamePhase = "IDLE"
+var phaseRemaining = 0
+var phaseTotal = 0
+var roundInterval = 30
+var clearDelay = 5
+var restoreDelay = 5
+var minY = -64
+var maxY = 320
+var lettersText = "A,B,C,D,G,I,L,M,N,O,P,R,S,T,W"
+var roundCount = 0
+var clearedTotal = 0
+var currentLetter = ""
+var savedBlocks = []
+var targetChunks = []
+var chunkIdx = 0
+var curX = 0
+var curY = -64
+var curZ = 0
+var isClearing = false
+var restoreIndex = 0
+var isRestoring = false
+var bossBarId = "lt_letter_survival"
+
+function isBlockingType(blockType):
+    if blockType == "AIR" or blockType == "CAVE_AIR" or blockType == "VOID_AIR":
+        return false
+    if blockType == "WATER" or blockType == "SHORT_GRASS" or blockType == "TALL_GRASS":
+        return false
+    if blockType == "FERN" or blockType == "LARGE_FERN" or blockType == "DEAD_BUSH":
+        return false
+    if blockType == "DANDELION" or blockType == "POPPY" or blockType == "SNOW":
+        return false
+    if blockType == "TORCH" or blockType == "WALL_TORCH" or blockType == "VINE":
+        return false
+    return true
+
+function unstuckPlayerIfNeeded(player):
+    var loc = player.getLocation()
+    var world = player.getWorld()
+    var bx = math_floor(loc.x)
+    var by = math_floor(loc.y)
+    var bz = math_floor(loc.z)
+
+    var feetBlock = world.getBlockAt(bx, by, bz)
+    var headBlock = world.getBlockAt(bx, by + 1, bz)
+    var feetType = str(feetBlock.getType())
+    var headType = str(headBlock.getType())
+
+    if isBlockingType(feetType) or isBlockingType(headType):
+        var y = 319
+        while y >= -64:
+            var checkBlock = world.getBlockAt(bx, y, bz)
+            var checkType = str(checkBlock.getType())
+            if checkType != "AIR" and checkType != "CAVE_AIR" and checkType != "VOID_AIR":
+                var safeLoc = location(world, loc.x, y + 1, loc.z, loc.yaw, loc.pitch)
+                player.teleport(safeLoc)
+                send(player, color("&e[LetterGame] &fYou were stuck in blocks and teleported 1 block above the highest block!"))
+                playSound(player, "ENTITY_ENDERMAN_TELEPORT")
+                break
+            y = y - 1
+
+function unstuckAllPlayers():
+    for p in getOnlinePlayers():
+        unstuckPlayerIfNeeded(p)
+
+function syncBossBarPlayers():
+    for p in getOnlinePlayers():
+        bossbar_addPlayer(bossBarId, p)
+
+function updateBossBar(title, progress):
+    var clamped = progress
+    if clamped < 0.0:
+        clamped = 0.0
+    if clamped > 1.0:
+        clamped = 1.0
+    syncBossBarPlayers()
+    bossbar_setTitle(bossBarId, color(title))
+    bossbar_setProgress(bossBarId, clamped)
+
+function restoreAllImmediate():
+    isClearing = false
+    isRestoring = false
+    var total = len(savedBlocks)
+    if total > 0:
+        for i in range(restoreIndex, total):
+            var entry = savedBlocks[i]
+            var block = entry["world"].getBlockAt(entry["x"], entry["y"], entry["z"])
+            block.setType(entry["type"])
+    savedBlocks = []
+    targetChunks = []
+    restoreIndex = 0
+    unstuckAllPlayers()
+
+function restoreStep():
+    if not isRestoring or not isGameRunning:
+        return
+
+    var startTime = util_timestamp()
+    var total = len(savedBlocks)
+
+    while restoreIndex < total:
+        if util_timestamp() - startTime >= 250:
+            var pct = math_floor((float(restoreIndex) / float(math_max(1, total))) * 100)
+            updateBossBar("&a&lLetter: &f&l" + currentLetter + " &7| &aRestoring blocks... &f" + str(pct) + "%", float(restoreIndex) / float(math_max(1, total)))
+            delay(1, "restoreStep")
+            return
+
+        var entry = savedBlocks[restoreIndex]
+        var block = entry["world"].getBlockAt(entry["x"], entry["y"], entry["z"])
+        block.setType(entry["type"])
+        restoreIndex = restoreIndex + 1
+
+    savedBlocks = []
+    restoreIndex = 0
+    isRestoring = false
+
+    unstuckAllPlayers()
+
+    for p in getOnlinePlayers():
+        actionBar(p, color("&aAll blocks have been restored!"))
+        playSound(p, "ENTITY_PLAYER_LEVELUP")
+
+    var waitSecs = roundInterval - clearDelay - restoreDelay
+    if waitSecs < 3:
+        waitSecs = 3
+
+    gamePhase = "WAIT_NEXT_ROUND"
+    phaseTotal = waitSecs
+    phaseRemaining = waitSecs
+    updateBossBar("&b&lLetter Survival &7| &fNext round in &b" + str(phaseRemaining) + "s", 1.0)
+
+function startRestore():
+    if not isGameRunning:
+        return
+    if len(savedBlocks) == 0:
+        var waitSecs = roundInterval - clearDelay - restoreDelay
+        if waitSecs < 3:
+            waitSecs = 3
+        gamePhase = "WAIT_NEXT_ROUND"
+        phaseTotal = waitSecs
+        phaseRemaining = waitSecs
+        updateBossBar("&b&lLetter Survival &7| &fNext round in &b" + str(phaseRemaining) + "s", 1.0)
+        return
+
+    restoreIndex = 0
+    isRestoring = true
+    for p in getOnlinePlayers():
+        actionBar(p, color("&aBlocks are gradually restoring..."))
+    updateBossBar("&a&lLetter: &f&l" + currentLetter + " &7| &aRestoring blocks... &f0%", 0.0)
+    delay(1, "restoreStep")
+
+function clearStep():
+    if not isClearing or not isGameRunning:
+        return
+
+    var startTime = util_timestamp()
+    var targetLetter = string_charAt(string_capitalize(str(currentLetter)), 0)
+    var totalChunks = len(targetChunks)
+    var scanMinY = math_max(-64, minY)
+    var scanMaxY = math_min(320, maxY)
+
+    while chunkIdx < totalChunks:
+        var chunk = targetChunks[chunkIdx]
+        var world = chunk["world"]
+        var baseX = chunk["x"] * 16
+        var baseZ = chunk["z"] * 16
+
+        while curY < scanMaxY:
+            while curX < 16:
+                while curZ < 16:
+                    if util_timestamp() - startTime >= 250:
+                        delay(1, "clearStep")
+                        return
+
+                    var wx = baseX + curX
+                    var wz = baseZ + curZ
+                    var block = world.getBlockAt(wx, curY, wz)
+                    var blockType = str(block.getType())
+
+                    if blockType != "AIR" and blockType != "CAVE_AIR" and blockType != "VOID_AIR":
+                        var firstLetter = string_charAt(string_capitalize(blockType), 0)
+                        if firstLetter != targetLetter:
+                            savedBlocks.add({"world": world, "x": wx, "y": curY, "z": wz, "type": blockType})
+                            block.setType("AIR")
+                            clearedTotal = clearedTotal + 1
+
+                    curZ = curZ + 1
+                curZ = 0
+                curX = curX + 1
+            curX = 0
+            curY = curY + 1
+
+        chunkIdx = chunkIdx + 1
+        curY = scanMinY
+        curX = 0
+        curZ = 0
+
+    isClearing = false
+    targetChunks = []
+
+    for p in getOnlinePlayers():
+        playSound(p, "ENTITY_GENERIC_EXPLODE")
+        actionBar(p, color("&cBlocks not starting with &l" + currentLetter + " &cwere removed! Restoring in &f" + str(restoreDelay) + "s&c."))
+
+    if restoreDelay <= 0:
+        gamePhase = "RESTORING"
+        startRestore()
+    else:
+        gamePhase = "RESTORE_COUNTDOWN"
+        phaseTotal = restoreDelay
+        phaseRemaining = restoreDelay
+        updateBossBar("&6&lLetter: &b&l" + currentLetter + " &7| &fRestoring in &6" + str(phaseRemaining) + "s", 1.0)
+
+function clearPlayersChunks():
+    var players = getOnlinePlayers()
+    if len(players) == 0:
+        return
+
+    var processedKeys = []
+    targetChunks = []
+    savedBlocks = []
+
+    for p in players:
+        var loc = p.getLocation()
+        var world = p.getWorld()
+        var chunkX = math_floor(loc.x / 16)
+        var chunkZ = math_floor(loc.z / 16)
+        var key = str(world) + ":" + str(chunkX) + ":" + str(chunkZ)
+
+        var alreadyDone = false
+        for existing in processedKeys:
+            if existing == key:
+                alreadyDone = true
+                break
+
+        if not alreadyDone:
+            processedKeys.add(key)
+            targetChunks.add({"world": world, "x": chunkX, "z": chunkZ})
+
+    chunkIdx = 0
+    curX = 0
+    curY = math_max(-64, minY)
+    curZ = 0
+    isClearing = true
+    delay(1, "clearStep")
+
+function getLetterPool():
+    var cleaned = regex_replace(str(lettersText), "\\s+", "")
+    var parts = regex_split(cleaned, ",")
+    var pool = []
+    for part in parts:
+        if not string_isEmpty(part):
+            pool.add(string_charAt(string_capitalize(part), 0))
+    if len(pool) == 0:
+        pool.add("S")
+    return pool
+
+function startNewRound():
+    if not isGameRunning:
+        return
+
+    var players = getOnlinePlayers()
+    if len(players) == 0:
+        gamePhase = "WAIT_NEXT_ROUND"
+        phaseTotal = math_max(5, roundInterval)
+        phaseRemaining = phaseTotal
+        updateBossBar("&b&lLetter Survival &7| &7Waiting for players...", 1.0)
+        return
+
+    roundCount = roundCount + 1
+    var pool = getLetterPool()
+    var index = math_randomInt(0, len(pool) - 1)
+    currentLetter = pool[index]
+
+    for p in players:
+        sendTitle(p, color("&e&lLETTER: &b&l" + currentLetter), color("&7Blocks not starting with &f" + currentLetter + " &7will vanish in &e" + str(clearDelay) + "s&7!"))
+        playSound(p, "ENTITY_EXPERIENCE_ORB_PICKUP")
+
+    if clearDelay <= 0:
+        gamePhase = "CLEARING"
+        updateBossBar("&c&lLetter: &f&l" + currentLetter + " &7| &cClearing blocks...", 1.0)
+        clearPlayersChunks()
+    else:
+        gamePhase = "CLEAR_COUNTDOWN"
+        phaseTotal = clearDelay
+        phaseRemaining = clearDelay
+        updateBossBar("&e&lLetter: &b&l" + currentLetter + " &7| &fClearing in &e" + str(phaseRemaining) + "s", 1.0)
+
+function gameSecondTick():
+    if not isGameRunning:
+        return
+
+    syncBossBarPlayers()
+
+    if gamePhase == "CLEAR_COUNTDOWN":
+        phaseRemaining = phaseRemaining - 1
+        if phaseRemaining <= 0:
+            gamePhase = "CLEARING"
+            updateBossBar("&c&lLetter: &f&l" + currentLetter + " &7| &cClearing blocks...", 1.0)
+            clearPlayersChunks()
+        else:
+            var progress = float(phaseRemaining) / float(math_max(1, phaseTotal))
+            updateBossBar("&e&lLetter: &b&l" + currentLetter + " &7| &fClearing in &e" + str(phaseRemaining) + "s", progress)
+    elseif gamePhase == "RESTORE_COUNTDOWN":
+        phaseRemaining = phaseRemaining - 1
+        if phaseRemaining <= 0:
+            gamePhase = "RESTORING"
+            startRestore()
+        else:
+            var progress = float(phaseRemaining) / float(math_max(1, phaseTotal))
+            updateBossBar("&6&lLetter: &b&l" + currentLetter + " &7| &fRestoring in &6" + str(phaseRemaining) + "s", progress)
+    elseif gamePhase == "WAIT_NEXT_ROUND":
+        phaseRemaining = phaseRemaining - 1
+        if phaseRemaining <= 0:
+            startNewRound()
+        else:
+            var progress = float(phaseRemaining) / float(math_max(1, phaseTotal))
+            updateBossBar("&b&lLetter Survival &7| &fNext round in &b" + str(phaseRemaining) + "s", progress)
+
+    delay(20, "gameSecondTick")
+
+function replySender(sender, msg):
+    if sender == null:
+        print(stripColor(color(msg)))
+    else:
+        send(sender, color(msg))
+
+function startGame(sender):
+    if isGameRunning:
+        replySender(sender, "&e[LetterGame] &cThe game is already running!")
+        return
+
+    isGameRunning = true
+    bossbar_create(bossBarId, color("&e&lLetter Survival &7| &fStarting..."), "YELLOW", "SOLID")
+    bossbar_setVisible(bossBarId, true)
+    syncBossBarPlayers()
+
+    for p in getOnlinePlayers():
+        send(p, color("&a[LetterGame] &fThe Letter Survival game has started!"))
+
+    startNewRound()
+    delay(20, "gameSecondTick")
+
+function stopGame(sender):
+    if not isGameRunning and len(savedBlocks) == 0:
+        replySender(sender, "&e[LetterGame] &cThe game is already stopped!")
+        return
+
+    isGameRunning = false
+    gamePhase = "IDLE"
+    phaseRemaining = 0
+    phaseTotal = 0
+    restoreAllImmediate()
+    bossbar_remove(bossBarId)
+
+    for p in getOnlinePlayers():
+        send(p, color("&c[LetterGame] &fThe Letter Survival game has been stopped and all blocks were restored."))
+
+function resetGameVariables(sender):
+    var wasRunning = isGameRunning
+    isGameRunning = false
+    gamePhase = "IDLE"
+    restoreAllImmediate()
+    bossbar_remove(bossBarId)
+
+    roundInterval = 30
+    clearDelay = 5
+    restoreDelay = 5
+    minY = -64
+    maxY = 320
+    lettersText = "A,B,C,D,G,I,L,M,N,O,P,R,S,T,W"
+    roundCount = 0
+    clearedTotal = 0
+    phaseRemaining = 0
+    phaseTotal = 0
+    currentLetter = ""
+    restoreIndex = 0
+
+    replySender(sender, "&a[LetterGame] &fAll counters were reset to &e0 &fand settings were restored to defaults.")
+    if wasRunning:
+        replySender(sender, "&7Use &e/game start &7to begin a new session.")
+
+function setGameVariable(sender, varName, rawValue):
+    if varName == "roundInterval":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &eroundInterval &fmust be a number.")
+            return
+        roundInterval = math_max(5, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &eroundInterval &fto &b" + str(roundInterval) + "&f.")
+    elseif varName == "clearDelay":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &eclearDelay &fmust be a number.")
+            return
+        clearDelay = math_max(0, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &eclearDelay &fto &b" + str(clearDelay) + "&f.")
+    elseif varName == "restoreDelay":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &erestoreDelay &fmust be a number.")
+            return
+        restoreDelay = math_max(0, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &erestoreDelay &fto &b" + str(restoreDelay) + "&f.")
+    elseif varName == "minY":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &eminY &fmust be a number.")
+            return
+        minY = math_max(-64, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &eminY &fto &b" + str(minY) + "&f.")
+    elseif varName == "maxY":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &emaxY &fmust be a number.")
+            return
+        maxY = math_min(320, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &emaxY &fto &b" + str(maxY) + "&f.")
+    elseif varName == "letters":
+        lettersText = str(rawValue)
+        replySender(sender, "&a[LetterGame] &fSet &eletters &fto &b" + lettersText + "&f.")
+    elseif varName == "roundCount":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &eroundCount &fmust be a number.")
+            return
+        roundCount = math_max(0, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &eroundCount &fto &b" + str(roundCount) + "&f.")
+    elseif varName == "clearedTotal":
+        if not string_isNumeric(rawValue):
+            replySender(sender, "&c[LetterGame] &fValue for &eclearedTotal &fmust be a number.")
+            return
+        clearedTotal = math_max(0, int(float(rawValue)))
+        replySender(sender, "&a[LetterGame] &fSet &eclearedTotal &fto &b" + str(clearedTotal) + "&f.")
+    else:
+        replySender(sender, "&c[LetterGame] &fUnknown variable: &e" + varName)
+        replySender(sender, "&7Available variables: &froundInterval, clearDelay, restoreDelay, minY, maxY, letters, roundCount, clearedTotal")
+
+function filterCompletions(options, prefix):
+    var result = []
+    var cleanPrefix = string_capitalize(str(prefix))
+    for opt in options:
+        if string_isEmpty(prefix):
+            result.add(opt)
+        else:
+            var optCap = string_capitalize(str(opt))
+            if len(optCap) >= len(cleanPrefix):
+                var isMatch = true
+                for i in range(0, len(cleanPrefix)):
+                    if string_charAt(optCap, i) != string_charAt(cleanPrefix, i):
+                        isMatch = false
+                        break
+                if isMatch:
+                    result.add(opt)
+    return result
+
+function onGameTabComplete(sender, command):
+    var args = command.arguments
+    var subcommands = ["start", "stop", "set", "reset"]
+    var variables = ["roundInterval", "clearDelay", "restoreDelay", "minY", "maxY", "letters", "roundCount", "clearedTotal"]
+
+    if len(args) == 0:
+        return subcommands
+    if len(args) == 1:
+        return filterCompletions(subcommands, args[0])
+    if len(args) == 2 and args[0] == "set":
+        return filterCompletions(variables, args[1])
+    if len(args) == 3 and args[0] == "set":
+        var targetVar = args[1]
+        if targetVar == "roundInterval":
+            return filterCompletions([str(roundInterval), "15", "30", "60"], args[2])
+        elseif targetVar == "clearDelay":
+            return filterCompletions([str(clearDelay), "3", "5", "10"], args[2])
+        elseif targetVar == "restoreDelay":
+            return filterCompletions([str(restoreDelay), "3", "5", "10"], args[2])
+        elseif targetVar == "minY":
+            return filterCompletions([str(minY), "-64", "0", "50"], args[2])
+        elseif targetVar == "maxY":
+            return filterCompletions([str(maxY), "128", "256", "320"], args[2])
+        elseif targetVar == "letters":
+            return filterCompletions([lettersText], args[2])
+        elseif targetVar == "roundCount":
+            return filterCompletions([str(roundCount), "0"], args[2])
+        elseif targetVar == "clearedTotal":
+            return filterCompletions([str(clearedTotal), "0"], args[2])
+    return []
+
+function onGameCommand(sender, command):
+    if sender != null:
+        if not permission_isOp(sender) and not permission_has(sender, "ltlang.game"):
+            replySender(sender, "&c[LetterGame] &fYou do not have permission to use this command.")
+            return
+
+    var args = command.arguments
+    if len(args) == 0:
+        replySender(sender, "&e[LetterGame] &fUsage: &b/game <start|stop|set|reset>")
+        return
+
+    var sub = args[0]
+    if sub == "start":
+        startGame(sender)
+    elseif sub == "stop":
+        stopGame(sender)
+    elseif sub == "reset":
+        resetGameVariables(sender)
+    elseif sub == "set":
+        if len(args) < 3:
+            replySender(sender, "&c[LetterGame] &fUsage: &b/game set <variable> <value>")
+            return
+        var varName = args[1]
+        var val = args[2]
+        if len(args) > 3:
+            for i in range(3, len(args)):
+                val = val + "," + args[i]
+        setGameVariable(sender, varName, val)
+    else:
+        replySender(sender, "&e[LetterGame] &fUsage: &b/game <start|stop|set|reset>")
+
+event on_join(player, joinMessage):
+    if isGameRunning:
+        bossbar_addPlayer(bossBarId, player)
+
+event on_script_load():
+    registerSlashCommand("game", "Controls the Letter Survival minigame.", "onGameCommand")
+    setSlashCommandDescription("game", "Controls the Letter Survival minigame.")
+    setSlashCommandUsage("game", "/game <start|stop|set|reset>")
+    setSlashCommandTabCompleter("game", "onGameTabComplete")
+    print("[LetterGame] Script loaded. Use /game start to begin.")
+
+event on_server_stop():
+    isGameRunning = false
+    restoreAllImmediate()
+    bossbar_remove(bossBarId)
