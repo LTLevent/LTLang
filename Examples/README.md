@@ -20,7 +20,7 @@ settings:
   script-timeout-ms: 2147483647
 ```
 
-### [Shop](Examples/Shop.ltl)
+### [Shop](/Shop.ltl)
 - Shop SMP-style multi-category GUI shop—browse End, Nether, Utility & PvP, and Food items with a purchase confirmation menu and automatic economy support
 - /shop: opens the shop GUI
 - OP test balance: grants $1,000,000 to OP players automatically on join or reload
