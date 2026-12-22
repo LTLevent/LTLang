@@ -1,0 +1,8 @@
+{
+  "id": "ltlang",
+  "name": "LTLang",
+  "version": "${version}",
+  "description": "Embeddable indentation-based scripting engine for Velocity.",
+  "authors": ["LTLevent"],
+  "main": "com.ltlang.velocity.LTLangVelocityPlugin"
+}

@@ -2,6 +2,7 @@ package com.ltlang.lexer
 
 enum class TokenType {
     IDENTIFIER,
+    INVALID,
     NUMBER,
     STRING,
     BOOLEAN,

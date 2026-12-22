@@ -44,18 +44,17 @@ object MinecraftModulesApi {
         GlobalFunctions.resolvePlayer(value) ?: throw RuntimeError("Expected a player")
 
     private fun location(value: Any?): Location =
-        GlobalFunctions.locationOf(value) ?: throw RuntimeError("Expected a location")
+        GlobalFunctions.locationFromValue(value) ?: throw RuntimeError("Expected a location")
 
-    private fun itemStackOf(value: Any?): ItemStack? = when (value) {
+    private fun itemStack(value: Any?): ItemStack? = when (value) {
         is ItemStack -> value
         is WrappedObject -> value.handle as? ItemStack
         is String -> runCatching { org.bukkit.Material.valueOf(value.uppercase()) }.getOrNull()?.let { ItemStack(it) }
         else -> null
     }
 
-    
     private fun registerPotionApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("potion_apply") { _, a ->
+        r().registerGlobalFunction("apply") { _, a ->
             val p = player(a.getOrNull(0))
             val typeName = a.getOrNull(1)?.toString()?.lowercase() ?: throw RuntimeError("potion_apply() expects a potion type")
             val duration = (a.getOrNull(2) as? Number)?.toInt() ?: 200
@@ -65,16 +64,16 @@ object MinecraftModulesApi {
             GlobalFunctions.runOnMain(plugin) { p.addPotionEffect(org.bukkit.potion.PotionEffect(effectType, duration, amplifier)) }
             null
         }
-        r().registerGlobalFunction("potion_clear") { _, a ->
+        r().registerGlobalFunction("clear") { _, a ->
             val p = player(a.getOrNull(0))
             GlobalFunctions.runOnMain(plugin) { p.activePotionEffects.forEach { eff -> p.removePotionEffect(eff.type) } }
             null
         }
-        r().registerGlobalFunction("potion_list") { _, a ->
+        r().registerGlobalFunction("listPotionEffects") { _, a ->
             val p = player(a.getOrNull(0))
             LTArray(p.activePotionEffects.map { it.type.key.key as Any? }.toMutableList())
         }
-        r().registerGlobalFunction("potion_createItem") { _, a ->
+        r().registerGlobalFunction("createPotionItem") { _, a ->
             val typeName = a.getOrNull(0)?.toString()?.lowercase() ?: throw RuntimeError("potion_createItem() expects a potion type")
             val item = ItemStack(org.bukkit.Material.POTION)
             val meta = item.itemMeta as? org.bukkit.inventory.meta.PotionMeta
@@ -87,9 +86,8 @@ object MinecraftModulesApi {
         }
     }
 
-    
     private fun registerParticleApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("particle_spawn") { _, a ->
+        r().registerGlobalFunction("spawn") { _, a ->
             val loc = location(a.getOrNull(0))
             val name = a.getOrNull(1)?.toString()?.uppercase() ?: throw RuntimeError("particle_spawn() expects a particle name")
             val count = (a.getOrNull(2) as? Number)?.toInt() ?: 1
@@ -103,7 +101,7 @@ object MinecraftModulesApi {
             }
             null
         }
-        r().registerGlobalFunction("particle_line") { _, a ->
+        r().registerGlobalFunction("line") { _, a ->
             val from = location(a.getOrNull(0))
             val to = location(a.getOrNull(1))
             val name = a.getOrNull(2)?.toString()?.uppercase() ?: "FLAME"
@@ -126,9 +124,8 @@ object MinecraftModulesApi {
         }
     }
 
-    
     private fun registerSoundApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("sound_play") { _, a ->
+        r().registerGlobalFunction("play") { _, a ->
             val loc = location(a.getOrNull(0))
             val name = a.getOrNull(1)?.toString()?.uppercase() ?: throw RuntimeError("sound_play() expects a sound name")
             val volume = (a.getOrNull(2) as? Number)?.toFloat() ?: 1f
@@ -137,7 +134,7 @@ object MinecraftModulesApi {
             GlobalFunctions.runOnMain(plugin) { loc.world?.playSound(loc, sound, volume, pitch) }
             null
         }
-        r().registerGlobalFunction("sound_playToPlayer") { _, a ->
+        r().registerGlobalFunction("playToPlayer") { _, a ->
             val p = player(a.getOrNull(0))
             val name = a.getOrNull(1)?.toString()?.uppercase() ?: throw RuntimeError("sound_playToPlayer() expects a sound name")
             val volume = (a.getOrNull(2) as? Number)?.toFloat() ?: 1f
@@ -146,7 +143,7 @@ object MinecraftModulesApi {
             GlobalFunctions.runOnMain(plugin) { p.playSound(p.location, sound, volume, pitch) }
             null
         }
-        r().registerGlobalFunction("sound_stop") { _, a ->
+        r().registerGlobalFunction("stop") { _, a ->
             val p = player(a.getOrNull(0))
             val name = a.getOrNull(1)?.toString()?.uppercase()
             GlobalFunctions.runOnMain(plugin) {
@@ -156,9 +153,8 @@ object MinecraftModulesApi {
         }
     }
 
-    
     private fun registerBossBarApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("bossbar_create") { _, a ->
+        r().registerGlobalFunction("createBossbar") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: throw RuntimeError("bossbar_create() expects an id")
             val title = a.getOrNull(1)?.toString() ?: ""
             val colorName = a.getOrNull(2)?.toString()?.uppercase() ?: "WHITE"
@@ -169,42 +165,41 @@ object MinecraftModulesApi {
             bossBars[id] = bar
             null
         }
-        r().registerGlobalFunction("bossbar_setProgress") { _, a ->
+        r().registerGlobalFunction("setProgress") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: ""
             val progress = (a.getOrNull(1) as? Number)?.toDouble() ?: 1.0
             bossBars[id]?.progress = progress.coerceIn(0.0, 1.0)
             null
         }
-        r().registerGlobalFunction("bossbar_setTitle") { _, a ->
+        r().registerGlobalFunction("setTitle") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: ""
             bossBars[id]?.setTitle(a.getOrNull(1)?.toString() ?: "")
             null
         }
-        r().registerGlobalFunction("bossbar_addPlayer") { _, a ->
+        r().registerGlobalFunction("bossbarAddPlayer") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: ""
             val p = player(a.getOrNull(1))
             bossBars[id]?.addPlayer(p)
             null
         }
-        r().registerGlobalFunction("bossbar_removePlayer") { _, a ->
+        r().registerGlobalFunction("bossbarRemovePlayer") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: ""
             val p = player(a.getOrNull(1))
             bossBars[id]?.removePlayer(p)
             null
         }
-        r().registerGlobalFunction("bossbar_remove") { _, a ->
+        r().registerGlobalFunction("removeBossbar") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: ""
             bossBars.remove(id)?.removeAll()
             null
         }
-        r().registerGlobalFunction("bossbar_setVisible") { _, a ->
+        r().registerGlobalFunction("setVisible") { _, a ->
             val id = a.getOrNull(0)?.toString() ?: ""
             bossBars[id]?.isVisible = (a.getOrNull(1) as? Boolean) ?: true
             null
         }
     }
 
-    
     private fun registerScoreboardApi(plugin: LTLangPlugin) {
         fun board(): Scoreboard {
             var board = mainScoreboard
@@ -214,7 +209,7 @@ object MinecraftModulesApi {
             }
             return board
         }
-        r().registerGlobalFunction("scoreboard_create") { _, a ->
+        r().registerGlobalFunction("createSharedScoreboard") { _, a ->
             val displayName = a.getOrNull(0)?.toString() ?: "LTLang"
             val b = board()
             if (b.getObjective("ltlang_main") == null) {
@@ -223,33 +218,32 @@ object MinecraftModulesApi {
             b.getObjective("ltlang_main")?.displaySlot = DisplaySlot.SIDEBAR
             null
         }
-        r().registerGlobalFunction("scoreboard_setLine") { _, a ->
+        r().registerGlobalFunction("setLine") { _, a ->
             val text = a.getOrNull(0)?.toString() ?: ""
             val score = (a.getOrNull(1) as? Number)?.toInt() ?: 0
             val objective = board().getObjective("ltlang_main") ?: throw RuntimeError("Call scoreboard_create() first")
             GlobalFunctions.runOnMain(plugin) { objective.getScore(text).score = score }
             null
         }
-        r().registerGlobalFunction("scoreboard_removeLine") { _, a ->
+        r().registerGlobalFunction("removeLine") { _, a ->
             val text = a.getOrNull(0)?.toString() ?: ""
             GlobalFunctions.runOnMain(plugin) { board().resetScores(text) }
             null
         }
-        r().registerGlobalFunction("scoreboard_show") { _, a ->
+        r().registerGlobalFunction("show") { _, a ->
             val p = player(a.getOrNull(0))
             GlobalFunctions.runOnMain(plugin) { p.scoreboard = board() }
             null
         }
-        r().registerGlobalFunction("scoreboard_hide") { _, a ->
+        r().registerGlobalFunction("hide") { _, a ->
             val p = player(a.getOrNull(0))
             GlobalFunctions.runOnMain(plugin) { Bukkit.getScoreboardManager()?.mainScoreboard?.let { p.scoreboard = it } }
             null
         }
     }
 
-    
     private fun registerTabListApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("tablist_setHeader") { _, a ->
+        r().registerGlobalFunction("setHeader") { _, a ->
             val p = player(a.getOrNull(0))
             val header = a.getOrNull(1)?.toString() ?: ""
             val footer = a.getOrNull(2)?.toString() ?: ""
@@ -261,7 +255,7 @@ object MinecraftModulesApi {
             }
             null
         }
-        r().registerGlobalFunction("tablist_setPlayerListName") { _, a ->
+        r().registerGlobalFunction("setPlayerListName") { _, a ->
             val p = player(a.getOrNull(0))
             val name = a.getOrNull(1)?.toString() ?: p.name
             GlobalFunctions.runOnMain(plugin) { p.playerListName(net.kyori.adventure.text.Component.text(name)) }
@@ -269,11 +263,10 @@ object MinecraftModulesApi {
         }
     }
 
-    
     private fun registerRecipeApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("recipe_addShaped") { _, a ->
+        r().registerGlobalFunction("addShaped") { _, a ->
             val key = a.getOrNull(0)?.toString() ?: throw RuntimeError("recipe_addShaped() expects a recipe key")
-            val result = itemStackOf(a.getOrNull(1)) ?: throw RuntimeError("recipe_addShaped() expects a result item")
+            val result = itemStack(a.getOrNull(1)) ?: throw RuntimeError("recipe_addShaped() expects a result item")
             val shape = (a.getOrNull(2) as? LTArray)?.items?.map { it.toString() } ?: throw RuntimeError("recipe_addShaped() expects a shape array")
             val ingredients = a.getOrNull(3) as? LTMap ?: throw RuntimeError("recipe_addShaped() expects an ingredient map")
             val namespacedKey = org.bukkit.NamespacedKey(plugin, key)
@@ -287,9 +280,9 @@ object MinecraftModulesApi {
             GlobalFunctions.runOnMain(plugin) { Bukkit.addRecipe(recipe) }
             null
         }
-        r().registerGlobalFunction("recipe_addShapeless") { _, a ->
+        r().registerGlobalFunction("addShapeless") { _, a ->
             val key = a.getOrNull(0)?.toString() ?: throw RuntimeError("recipe_addShapeless() expects a recipe key")
-            val result = itemStackOf(a.getOrNull(1)) ?: throw RuntimeError("recipe_addShapeless() expects a result item")
+            val result = itemStack(a.getOrNull(1)) ?: throw RuntimeError("recipe_addShapeless() expects a result item")
             val ingredients = (a.getOrNull(2) as? LTArray)?.items ?: throw RuntimeError("recipe_addShapeless() expects an ingredient array")
             val namespacedKey = org.bukkit.NamespacedKey(plugin, key)
             val recipe = org.bukkit.inventory.ShapelessRecipe(namespacedKey, result)
@@ -301,16 +294,15 @@ object MinecraftModulesApi {
             GlobalFunctions.runOnMain(plugin) { Bukkit.addRecipe(recipe) }
             null
         }
-        r().registerGlobalFunction("recipe_remove") { _, a ->
+        r().registerGlobalFunction("removeRecipe") { _, a ->
             val key = a.getOrNull(0)?.toString() ?: throw RuntimeError("recipe_remove() expects a recipe key")
             GlobalFunctions.runOnMain(plugin) { Bukkit.removeRecipe(org.bukkit.NamespacedKey(plugin, key)) }
             null
         }
     }
 
-    
     private fun registerDisplayApi(plugin: LTLangPlugin) {
-        r().registerGlobalFunction("display_spawnText") { _, a ->
+        r().registerGlobalFunction("spawnText") { _, a ->
             val loc = location(a.getOrNull(0))
             val text = a.getOrNull(1)?.toString() ?: ""
             var entity: org.bukkit.entity.TextDisplay? = null
@@ -321,16 +313,16 @@ object MinecraftModulesApi {
             }
             entity?.let { WrappedObject("entity", it) }
         }
-        r().registerGlobalFunction("display_setText") { _, a ->
+        r().registerGlobalFunction("setText") { _, a ->
             val wrapped = a.getOrNull(0) as? WrappedObject
             val display = wrapped?.handle as? org.bukkit.entity.TextDisplay ?: throw RuntimeError("display_setText() expects a text display entity")
             val text = a.getOrNull(1)?.toString() ?: ""
             GlobalFunctions.runOnMain(plugin) { display.text(net.kyori.adventure.text.Component.text(text)) }
             null
         }
-        r().registerGlobalFunction("display_spawnItem") { _, a ->
+        r().registerGlobalFunction("spawnItem") { _, a ->
             val loc = location(a.getOrNull(0))
-            val item = itemStackOf(a.getOrNull(1)) ?: throw RuntimeError("display_spawnItem() expects an item")
+            val item = itemStack(a.getOrNull(1)) ?: throw RuntimeError("display_spawnItem() expects an item")
             var entity: org.bukkit.entity.ItemDisplay? = null
             GlobalFunctions.runOnMain(plugin) {
                 entity = loc.world?.spawn(loc, org.bukkit.entity.ItemDisplay::class.java) { id -> id.setItemStack(item) }
@@ -339,31 +331,30 @@ object MinecraftModulesApi {
         }
     }
 
-    
     private fun registerTeamApi(plugin: LTLangPlugin) {
         fun board(): Scoreboard = mainScoreboard ?: Bukkit.getScoreboardManager()?.mainScoreboard?.also { mainScoreboard = it }
             ?: throw RuntimeError("Scoreboard manager is unavailable")
 
-        r().registerGlobalFunction("team_create") { _, a ->
+        r().registerGlobalFunction("createTeam") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: throw RuntimeError("team_create() expects a team name")
             val b = board()
             val team = b.getTeam(name) ?: b.registerNewTeam(name)
             teams[name] = team
             null
         }
-        r().registerGlobalFunction("team_addPlayer") { _, a ->
+        r().registerGlobalFunction("teamAddPlayer") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             val p = player(a.getOrNull(1))
             teams[name]?.addEntry(p.name)
             null
         }
-        r().registerGlobalFunction("team_removePlayer") { _, a ->
+        r().registerGlobalFunction("teamRemovePlayer") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             val p = player(a.getOrNull(1))
             teams[name]?.removeEntry(p.name)
             null
         }
-        r().registerGlobalFunction("team_setColor") { _, a ->
+        r().registerGlobalFunction("setColor") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             val colorName = a.getOrNull(1)?.toString()?.lowercase()?.replace("_", "") ?: "white"
             val color = net.kyori.adventure.text.format.NamedTextColor.NAMES.value(colorName)
@@ -371,71 +362,97 @@ object MinecraftModulesApi {
             teams[name]?.color(color)
             null
         }
-        r().registerGlobalFunction("team_setPrefix") { _, a ->
+        r().registerGlobalFunction("setPrefix") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             val prefix = a.getOrNull(1)?.toString() ?: ""
             teams[name]?.prefix(net.kyori.adventure.text.Component.text(prefix))
             null
         }
-        r().registerGlobalFunction("team_setSuffix") { _, a ->
+        r().registerGlobalFunction("setSuffix") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             val suffix = a.getOrNull(1)?.toString() ?: ""
             teams[name]?.suffix(net.kyori.adventure.text.Component.text(suffix))
             null
         }
-        r().registerGlobalFunction("team_setFriendlyFire") { _, a ->
+        r().registerGlobalFunction("setFriendlyFire") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             teams[name]?.setAllowFriendlyFire((a.getOrNull(1) as? Boolean) ?: false)
             null
         }
-        r().registerGlobalFunction("team_remove") { _, a ->
+        r().registerGlobalFunction("removeTeam") { _, a ->
             val name = a.getOrNull(0)?.toString() ?: ""
             teams.remove(name)?.unregister()
             null
         }
     }
 
-    
     private fun registerWorldBorderApi(plugin: LTLangPlugin) {
-        fun worldOf(value: Any?): org.bukkit.World = when (value) {
+        fun world(value: Any?): org.bukkit.World = when (value) {
             is org.bukkit.World -> value
             is WrappedObject -> value.handle as? org.bukkit.World ?: throw RuntimeError("Expected a world")
             is String -> Bukkit.getWorld(value) ?: throw RuntimeError("Unknown world '$value'")
             else -> throw RuntimeError("Expected a world")
         }
 
-        r().registerGlobalFunction("worldborder_setSize") { _, a ->
-            val world = worldOf(a.getOrNull(0))
+        r().registerGlobalFunction("setSize") { _, a ->
+            val world = world(a.getOrNull(0))
             val size = (a.getOrNull(1) as? Number)?.toDouble() ?: throw RuntimeError("worldborder_setSize() expects a size")
             GlobalFunctions.runOnMain(plugin) { world.worldBorder.size = size }
             null
         }
-        r().registerGlobalFunction("worldborder_setSizeGradual") { _, a ->
-            val world = worldOf(a.getOrNull(0))
+        r().registerGlobalFunction("setSizeGradual") { _, a ->
+            val world = world(a.getOrNull(0))
             val size = (a.getOrNull(1) as? Number)?.toDouble() ?: throw RuntimeError("worldborder_setSizeGradual() expects a size")
             val seconds = (a.getOrNull(2) as? Number)?.toLong() ?: 0L
             GlobalFunctions.runOnMain(plugin) { world.worldBorder.setSize(size, seconds) }
             null
         }
-        r().registerGlobalFunction("worldborder_setCenter") { _, a ->
-            val world = worldOf(a.getOrNull(0))
+        r().registerGlobalFunction("setCenter") { _, a ->
+            val world = world(a.getOrNull(0))
             val x = (a.getOrNull(1) as? Number)?.toDouble() ?: throw RuntimeError("worldborder_setCenter() expects x,z")
             val z = (a.getOrNull(2) as? Number)?.toDouble() ?: throw RuntimeError("worldborder_setCenter() expects x,z")
             GlobalFunctions.runOnMain(plugin) { world.worldBorder.setCenter(x, z) }
             null
         }
-        r().registerGlobalFunction("worldborder_getSize") { _, a -> worldOf(a.getOrNull(0)).worldBorder.size }
-        r().registerGlobalFunction("worldborder_setWarningDistance") { _, a ->
-            val world = worldOf(a.getOrNull(0))
+        r().registerGlobalFunction("getSize") { _, a -> world(a.getOrNull(0)).worldBorder.size }
+        r().registerGlobalFunction("setWarningDistance") { _, a ->
+            val world = world(a.getOrNull(0))
             val distance = (a.getOrNull(1) as? Number)?.toInt() ?: 5
             GlobalFunctions.runOnMain(plugin) { world.worldBorder.warningDistance = distance }
             null
         }
-        r().registerGlobalFunction("worldborder_setDamageAmount") { _, a ->
-            val world = worldOf(a.getOrNull(0))
+        r().registerGlobalFunction("setDamageAmount") { _, a ->
+            val world = world(a.getOrNull(0))
             val amount = (a.getOrNull(1) as? Number)?.toDouble() ?: 0.2
             GlobalFunctions.runOnMain(plugin) { world.worldBorder.damageAmount = amount }
             null
         }
+        r().registerGlobalFunction("getCenter") { _, a ->
+            val center = world(a.getOrNull(0)).worldBorder.center
+            val map = LTMap()
+            map.entries["x"] = center.x
+            map.entries["z"] = center.z
+            map
+        }
+        r().registerGlobalFunction("isInside") { _, a ->
+            val world = world(a.getOrNull(0))
+            val loc = location(a.getOrNull(1))
+            world.worldBorder.isInside(loc)
+        }
+        r().registerGlobalFunction("reset") { _, a ->
+            val world = world(a.getOrNull(0))
+            GlobalFunctions.runOnMain(plugin) { world.worldBorder.reset() }
+            null
+        }
+        r().registerGlobalFunction("getWarningDistance") { _, a -> world(a.getOrNull(0)).worldBorder.warningDistance.toLong() }
+        r().registerGlobalFunction("getDamageAmount") { _, a -> world(a.getOrNull(0)).worldBorder.damageAmount }
+        r().registerGlobalFunction("setWarningTime") { _, a ->
+            val world = world(a.getOrNull(0))
+            val seconds = (a.getOrNull(1) as? Number)?.toInt() ?: 15
+            GlobalFunctions.runOnMain(plugin) { world.worldBorder.warningTime = seconds }
+            null
+        }
+        r().registerGlobalFunction("getWarningTime") { _, a -> world(a.getOrNull(0)).worldBorder.warningTime.toLong() }
+        r().registerGlobalFunction("getMaxSize") { _, a -> world(a.getOrNull(0)).worldBorder.maxSize }
     }
 }

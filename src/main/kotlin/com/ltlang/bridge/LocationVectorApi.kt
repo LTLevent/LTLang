@@ -21,7 +21,7 @@ object LocationVectorApi {
         val r = LTLangRegistry
 
         r.registerGlobalFunction("location") { _, args ->
-            val world = worldOf(args.getOrNull(0)) ?: throw RuntimeError("location() expects a world as its first argument")
+            val world = world(args.getOrNull(0)) ?: throw RuntimeError("location() expects a world as its first argument")
             val x = (args.getOrNull(1) as? Number)?.toDouble() ?: throw RuntimeError("location() expects numeric x/y/z")
             val y = (args.getOrNull(2) as? Number)?.toDouble() ?: throw RuntimeError("location() expects numeric x/y/z")
             val z = (args.getOrNull(3) as? Number)?.toDouble() ?: throw RuntimeError("location() expects numeric x/y/z")
@@ -35,6 +35,25 @@ object LocationVectorApi {
             val y = (args.getOrNull(1) as? Number)?.toDouble() ?: 0.0
             val z = (args.getOrNull(2) as? Number)?.toDouble() ?: 0.0
             WrappedObject("vector", Vector(x, y, z))
+        }
+
+        r.registerGlobalFunction("locationFromString") { _, args ->
+            val text = args.getOrNull(0)?.toString() ?: throw RuntimeError("locationFromString() expects a string")
+            val parts = text.split(",")
+            if (parts.size < 4) throw RuntimeError("locationFromString() expects 'world,x,y,z[,yaw,pitch]'")
+            val world = Bukkit.getWorld(parts[0]) ?: throw RuntimeError("Unknown world '${parts[0]}'")
+            val x = parts[1].trim().toDoubleOrNull() ?: throw RuntimeError("locationFromString() expects numeric x")
+            val y = parts[2].trim().toDoubleOrNull() ?: throw RuntimeError("locationFromString() expects numeric y")
+            val z = parts[3].trim().toDoubleOrNull() ?: throw RuntimeError("locationFromString() expects numeric z")
+            val yaw = parts.getOrNull(4)?.trim()?.toFloatOrNull() ?: 0f
+            val pitch = parts.getOrNull(5)?.trim()?.toFloatOrNull() ?: 0f
+            WrappedObject("location", Location(world, x, y, z, yaw, pitch))
+        }
+
+        r.registerGlobalFunction("vectorBetween") { _, args ->
+            val from = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("vectorBetween() expects a location")
+            val to = GlobalFunctions.locationFromValue(args.getOrNull(1)) ?: throw RuntimeError("vectorBetween() expects a location")
+            WrappedObject("vector", to.toVector().subtract(from.toVector()))
         }
     }
 
@@ -85,6 +104,43 @@ object LocationVectorApi {
             .method("getBlock") { _, instance, _ -> WrappedObject("block", (instance as Location).block) }
             .method("getChunk") { _, instance, _ -> (instance as Location).chunk.let { "${it.x},${it.z}" } }
             .method("isChunkLoaded") { _, instance, _ -> (instance as Location).chunk.isLoaded }
+            .method("getDirection") { _, instance, _ -> WrappedObject("vector", (instance as Location).direction) }
+            .method("setDirection") { _, instance, args -> (instance as Location).direction = vectorArg(args, 0, "setDirection"); null }
+            .method("midpoint") { _, instance, args ->
+                val location = instance as Location
+                val other = locationArg(args, 0, "midpoint")
+                WrappedObject("location", location.clone().add(other).multiply(0.5))
+            }
+            .method("getBlockX") { _, instance, _ -> (instance as Location).blockX.toLong() }
+            .method("getBlockY") { _, instance, _ -> (instance as Location).blockY.toLong() }
+            .method("getBlockZ") { _, instance, _ -> (instance as Location).blockZ.toLong() }
+            .method("getWorldName") { _, instance, _ -> (instance as Location).world?.name }
+            .method("toCenterLocation") { _, instance, _ ->
+                val location = instance as Location
+                WrappedObject("location", location.clone().add(0.5, 0.0, 0.5))
+            }
+            .method("isInWorld") { _, instance, args ->
+                val location = instance as Location
+                val world = world(args.getOrNull(0)) ?: throw RuntimeError("isInWorld() expects a world")
+                location.world?.uid == world.uid
+            }
+            .method("isWithinDistance") { _, instance, args ->
+                val location = instance as Location
+                val other = locationArg(args, 0, "isWithinDistance")
+                val range = numArg(args, 1, "isWithinDistance")
+                location.world?.uid == other.world?.uid && location.distanceSquared(other) <= range * range
+            }
+            .method("addXYZ") { _, instance, args ->
+                val location = instance as Location
+                val x = numArg(args, 0, "addXYZ")
+                val y = numArg(args, 1, "addXYZ")
+                val z = numArg(args, 2, "addXYZ")
+                WrappedObject("location", location.clone().add(x, y, z))
+            }
+            .method("toString") { _, instance, _ ->
+                val location = instance as Location
+                "${location.world?.name},${location.x},${location.y},${location.z},${location.yaw},${location.pitch}"
+            }
         r.registerType(type)
     }
 
@@ -120,10 +176,24 @@ object LocationVectorApi {
             .method("rotateAroundY") { _, instance, args -> WrappedObject("vector", (instance as Vector).clone().rotateAroundY(numArg(args, 0, "rotateAroundY"))) }
             .method("rotateAroundZ") { _, instance, args -> WrappedObject("vector", (instance as Vector).clone().rotateAroundZ(numArg(args, 0, "rotateAroundZ"))) }
             .method("clone") { _, instance, _ -> WrappedObject("vector", (instance as Vector).clone()) }
+            .method("midpoint") { _, instance, args -> WrappedObject("vector", (instance as Vector).clone().midpoint(vectorArg(args, 0, "midpoint"))) }
+            .method("isZero") { _, instance, _ -> (instance as Vector).lengthSquared() == 0.0 }
+            .method("toLocation") { _, instance, args ->
+                val world = world(args.getOrNull(0)) ?: throw RuntimeError("toLocation() expects a world")
+                val v = instance as Vector
+                WrappedObject("location", Location(world, v.x, v.y, v.z))
+            }
+            .method("distance") { _, instance, args -> (instance as Vector).distance(vectorArg(args, 0, "distance")) }
+            .method("distanceSquared") { _, instance, args -> (instance as Vector).distanceSquared(vectorArg(args, 0, "distanceSquared")) }
+            .method("isNormalized") { _, instance, _ -> (instance as Vector).isNormalized }
+            .method("toArray") { _, instance, _ ->
+                val v = instance as Vector
+                com.ltlang.runtime.LTArray(mutableListOf(v.x as Any?, v.y as Any?, v.z as Any?))
+            }
         r.registerType(type)
     }
 
-    private fun worldOf(value: Any?): org.bukkit.World? = when (value) {
+    private fun world(value: Any?): org.bukkit.World? = when (value) {
         is org.bukkit.World -> value
         is WrappedObject -> value.handle as? org.bukkit.World
         is String -> Bukkit.getWorld(value)
@@ -134,7 +204,7 @@ object LocationVectorApi {
         (args.getOrNull(index) as? Number)?.toDouble() ?: throw RuntimeError("$methodName() expects a number")
 
     private fun locationArg(args: List<Any?>, index: Int, methodName: String): Location =
-        GlobalFunctions.locationOf(args.getOrNull(index)) ?: throw RuntimeError("$methodName() expects a location")
+        GlobalFunctions.locationFromValue(args.getOrNull(index)) ?: throw RuntimeError("$methodName() expects a location")
 
     private fun vectorArg(args: List<Any?>, index: Int, methodName: String): Vector = when (val value = args.getOrNull(index)) {
         is Vector -> value

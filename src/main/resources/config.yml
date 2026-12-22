@@ -5,3 +5,25 @@ settings:
   max-loop-steps: 2000000
   max-call-depth: 256
   script-timeout-ms: 5000
+
+# Entity dispatch and village AI (see VillagerDispatchApi). The villager.* keys apply to all dispatched entities.
+villager:
+  auto-manage: true          # manage all villagers automatically (AI off, defend, return home)
+  territory-radius: 24.0      # idle villagers walk home when farther than this
+  move-speed: 0.2             # blocks per tick
+  dispatch:
+    vision-radius: 16.0       # enemies within this radius are attacked
+    arrive-radius: 1.5
+    hold-ticks: 200           # how long a dispatched villager stays at the target
+    tools:
+      selection: ARROW        # Hedef Oku
+      accept: LIME_DYE        # Kabul Et
+      cancel: RED_DYE         # İptal Et
+  combat:
+    attack-damage: 4.0
+    reach: 2.5
+    attack-cooldown-ticks: 20
+  night:
+    start: 13000
+    end: 23000
+    defense-radius: 8.0       # idle villagers fight enemies this close at night

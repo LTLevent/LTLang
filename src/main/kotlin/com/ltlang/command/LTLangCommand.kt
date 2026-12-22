@@ -9,6 +9,7 @@ import org.bukkit.command.TabCompleter
 
 class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabCompleter {
     private val prefix = "${ChatColor.DARK_AQUA}[LTLang] ${ChatColor.GRAY}"
+    private val uptimeStart = System.currentTimeMillis()
 
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         if (!sender.hasPermission("ltlang.admin")) {
@@ -33,17 +34,37 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
                     if (args[0].equals("reloadall", true)) {
                         val result = plugin.scriptManager.reloadAll()
                         sender.sendMessage(prefix + "Reload complete: ${result.loaded} loaded, ${result.failed} failed.")
+                        if (result.failed > 0) plugin.scriptManager.lastErrorReport?.let { sendErrorReport(sender, it) }
                     } else if (args.size >= 2) {
                         val ok = plugin.scriptManager.reload(args[1])
-                        sender.sendMessage(prefix + if (ok) "Reloaded '${args[1]}'." else ChatColor.RED.toString() + "Could not reload '${args[1]}': ${plugin.scriptManager.lastError ?: "check the console"}.")
+                        if (ok) {
+                            sender.sendMessage(prefix + "Reloaded '${args[1]}'.")
+                        } else {
+                            sender.sendMessage(prefix + ChatColor.RED + "Could not reload '${args[1]}'.")
+                            val report = plugin.scriptManager.lastErrorReport
+                            if (report != null) sendErrorReport(sender, report)
+                            else sender.sendMessage(prefix + ChatColor.RED + (plugin.scriptManager.lastError ?: "check the console"))
+                        }
                     } else {
                         val result = plugin.scriptManager.reloadAll()
                         sender.sendMessage(prefix + "Reload complete: ${result.loaded} loaded, ${result.failed} failed.")
+                        if (result.failed > 0) plugin.scriptManager.lastErrorReport?.let { sendErrorReport(sender, it) }
                     }
                 }
                 "load" -> {
-                    if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang load <file>")
-                    else sender.sendMessage(prefix + if (plugin.scriptManager.load(args[1])) "Loaded '${args[1]}'." else ChatColor.RED.toString() + "Could not load '${args[1]}': ${plugin.scriptManager.lastError ?: "check the file and console"}.")
+                    if (args.size < 2) {
+                        sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang load <file>")
+                    } else {
+                        val ok = plugin.scriptManager.load(args[1])
+                        if (ok) {
+                            sender.sendMessage(prefix + "Loaded '${args[1]}'.")
+                        } else {
+                            sender.sendMessage(prefix + ChatColor.RED + "Could not load '${args[1]}'.")
+                            val report = plugin.scriptManager.lastErrorReport
+                            if (report != null) sendErrorReport(sender, report)
+                            else sender.sendMessage(prefix + ChatColor.RED + (plugin.scriptManager.lastError ?: "check the file and console"))
+                        }
+                    }
                 }
                 "unload" -> {
                     if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang unload <file>")
@@ -54,8 +75,19 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
                     else sender.sendMessage(prefix + if (plugin.scriptManager.disable(args[1])) "Disabled '${args[1]}'." else ChatColor.RED.toString() + "Script file was not found.")
                 }
                 "enable" -> {
-                    if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang enable <file>")
-                    else sender.sendMessage(prefix + if (plugin.scriptManager.enable(args[1])) "Enabled '${args[1]}'." else ChatColor.RED.toString() + "Could not enable '${args[1]}': ${plugin.scriptManager.lastError ?: "check the console"}.")
+                    if (args.size < 2) {
+                        sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang enable <file>")
+                    } else {
+                        val ok = plugin.scriptManager.enable(args[1])
+                        if (ok) {
+                            sender.sendMessage(prefix + "Enabled '${args[1]}'.")
+                        } else {
+                            sender.sendMessage(prefix + ChatColor.RED + "Could not enable '${args[1]}'.")
+                            val report = plugin.scriptManager.lastErrorReport
+                            if (report != null) sendErrorReport(sender, report)
+                            else sender.sendMessage(prefix + ChatColor.RED + (plugin.scriptManager.lastError ?: "check the console"))
+                        }
+                    }
                 }
                 "stop" -> {
                     if (args.size < 2) sender.sendMessage(prefix + ChatColor.RED + "Usage: /ltlang stop <file>")
@@ -130,6 +162,32 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
                             (imported.names?.let { " (${it.joinToString(", ")})" } ?: ""))
                     }
                 }
+                "uptime" -> {
+                    val millis = System.currentTimeMillis() - uptimeStart
+                    val seconds = millis / 1000
+                    sender.sendMessage(prefix + "Server uptime: ${seconds / 3600}h ${(seconds % 3600) / 60}m ${seconds % 60}s")
+                }
+                "memory" -> {
+                    val runtime = Runtime.getRuntime()
+                    val used = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+                    val max = runtime.maxMemory() / (1024 * 1024)
+                    sender.sendMessage(prefix + "Memory: ${used} MiB used / ${max} MiB max")
+                }
+                "players" -> {
+                    val online = org.bukkit.Bukkit.getOnlinePlayers()
+                    sender.sendMessage(prefix + "Online players (${online.size}/${org.bukkit.Bukkit.getMaxPlayers()}): " + online.joinToString(", ") { it.name }.ifEmpty { "none" })
+                }
+                "tps" -> {
+                    val tps = runCatching { org.bukkit.Bukkit.getTPS()[0] }.getOrDefault(20.0)
+                    sender.sendMessage(prefix + "TPS: ${"%.2f".format(tps)}")
+                }
+                "worlds" -> {
+                    val worlds = org.bukkit.Bukkit.getWorlds()
+                    sender.sendMessage(prefix + "Worlds (${worlds.size}):")
+                    for (world in worlds) {
+                        sender.sendMessage("${ChatColor.GRAY} ${world.name} - players: ${world.players.size} - entities: ${world.entities.size}")
+                    }
+                }
                 else -> help(sender)
             }
         } catch (e: Exception) {
@@ -137,6 +195,12 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
             sender.sendMessage(prefix + ChatColor.RED + "An unexpected error occurred. Check the console for details.")
         }
         return true
+    }
+
+    private fun sendErrorReport(sender: CommandSender, report: com.ltlang.logging.ScriptErrorFormatter.Report) {
+        val isConsole = sender !is org.bukkit.entity.Player
+        val lines = if (isConsole) report.plainLines() else report.coloredLines()
+        for (line in lines) sender.sendMessage(line)
     }
 
     private fun info(sender: CommandSender): Boolean {
@@ -158,11 +222,12 @@ class LTLangCommand(private val plugin: LTLangPlugin) : CommandExecutor, TabComp
         sender.sendMessage("${ChatColor.GRAY}/ltlang tasks [file]")
         sender.sendMessage("${ChatColor.GRAY}/ltlang compile/check/validate <file>")
         sender.sendMessage("${ChatColor.GRAY}/ltlang ast/dump <file> | inspect <file> | docs <file>")
+        sender.sendMessage("${ChatColor.GRAY}/ltlang uptime | memory | players | tps | worlds")
     }
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<out String>): List<String> {
         if (!sender.hasPermission("ltlang.admin")) return emptyList()
-        if (args.size == 1) return listOf("info", "reload", "reloadall", "load", "unload", "disable", "enable", "stop", "resume", "tasks", "list", "scripts", "version", "help", "compile", "check", "validate", "ast", "dump", "inspect", "docs", "events", "modules", "profiler").filter { it.startsWith(args[0], true) }
+        if (args.size == 1) return listOf("info", "reload", "reloadall", "load", "unload", "disable", "enable", "stop", "resume", "tasks", "list", "scripts", "version", "help", "compile", "check", "validate", "ast", "dump", "inspect", "docs", "events", "modules", "profiler", "uptime", "memory", "players", "tps", "worlds").filter { it.startsWith(args[0], true) }
         if (args.size == 2 && args[0].lowercase() in setOf("reload", "load", "unload", "disable", "enable", "stop", "resume", "tasks", "compile", "check", "validate", "ast", "dump", "inspect", "docs")) {
             return try {
                 val names = plugin.fileManager.listScripts().map { plugin.fileManager.relativeName(it).removeSuffix(".ltl") }

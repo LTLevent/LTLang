@@ -1,0 +1,3 @@
+# StandardLibrary / Math
+
+**This is a sub-section, not a separate module.** Math functions (`ceil`, `floor`, `sqrt`, `pow`, trigonometry, `randomInt`, `randomFloat`, `factorial`, `gcd`, `lcm`, `mapRange`, and more) are part of StandardLibrary, fully documented there in section 1, "Math" — including the note that `randomInt` here is exclusive of `max`, unlike GlobalFunctions' `random` (inclusive for whole-number arguments) and HashAPI's `randomInt` (also exclusive, but cryptographically random). See StandardLibrary, and compare against GlobalFunctions section 4 and HashAPI section 8 for the other two random-number functions.

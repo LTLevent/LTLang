@@ -50,18 +50,18 @@ object DatabaseApi {
                 null
             }
             .method("execute") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val sql = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.execute() expects a query")
                 conn.createStatement().use { stmt -> stmt.execute(sql) }
                 null
             }
             .method("query") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val sql = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.query() expects a query")
                 conn.createStatement().use { stmt -> resultSetToArray(stmt.executeQuery(sql)) }
             }
             .method("insert") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.insert() expects a table name")
                 val data = args.getOrNull(1) as? LTMap ?: throw RuntimeError("database.insert() expects a map of column values")
                 val columns = data.entries.keys.map { it.toString() }
@@ -74,7 +74,7 @@ object DatabaseApi {
                 null
             }
             .method("update") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.update() expects a table name")
                 val data = args.getOrNull(1) as? LTMap ?: throw RuntimeError("database.update() expects a map of column values")
                 val condition = args.getOrNull(2)?.toString() ?: "1=1"
@@ -87,13 +87,13 @@ object DatabaseApi {
                 }
             }
             .method("delete") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.delete() expects a table name")
                 val condition = args.getOrNull(1)?.toString() ?: "1=1"
                 conn.createStatement().use { stmt -> stmt.executeUpdate("DELETE FROM $table WHERE $condition").toLong() }
             }
             .method("get") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.get() expects a table name")
                 val condition = args.getOrNull(1)?.toString() ?: "1=1"
                 conn.createStatement().use { stmt ->
@@ -102,16 +102,114 @@ object DatabaseApi {
                 }
             }
             .method("createTable") { _, instance, args ->
-                val conn = connectionOf(instance as DbHandle)
+                val conn = connection(instance as DbHandle)
                 val name = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.createTable() expects a table name")
                 val schema = args.getOrNull(1)?.toString() ?: throw RuntimeError("database.createTable() expects a schema string")
                 conn.createStatement().use { stmt -> stmt.execute("CREATE TABLE IF NOT EXISTS $name ($schema)") }
                 null
             }
+            .method("dropTable") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val name = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.dropTable() expects a table name")
+                conn.createStatement().use { stmt -> stmt.execute("DROP TABLE IF EXISTS $name") }
+                null
+            }
+            .method("tableExists") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val name = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.tableExists() expects a table name")
+                conn.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='${name.replace("'", "''")}'").use { rs -> rs.next() }
+                }
+            }
+            .method("count") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.count() expects a table name")
+                val condition = args.getOrNull(1)?.toString() ?: "1=1"
+                conn.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT COUNT(*) AS c FROM $table WHERE $condition").use { rs -> if (rs.next()) rs.getLong("c") else 0L }
+                }
+            }
+            .method("isConnected") { _, instance, _ ->
+                (instance as DbHandle).connection?.let { !it.isClosed } ?: false
+            }
+            .method("getTables") { _, instance, _ ->
+                val conn = connection(instance as DbHandle)
+                conn.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT name FROM sqlite_master WHERE type='table'").use { rs ->
+                        val names = mutableListOf<Any?>()
+                        while (rs.next()) names.add(rs.getString("name"))
+                        LTArray(names)
+                    }
+                }
+            }
+            .method("getColumns") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.getColumns() expects a table name")
+                conn.createStatement().use { stmt ->
+                    stmt.executeQuery("PRAGMA table_info($table)").use { rs ->
+                        val names = mutableListOf<Any?>()
+                        while (rs.next()) names.add(rs.getString("name"))
+                        LTArray(names)
+                    }
+                }
+            }
+            .method("beginTransaction") { _, instance, _ ->
+                connection(instance as DbHandle).autoCommit = false
+                null
+            }
+            .method("commit") { _, instance, _ ->
+                val conn = connection(instance as DbHandle)
+                conn.commit()
+                conn.autoCommit = true
+                null
+            }
+            .method("rollback") { _, instance, _ ->
+                val conn = connection(instance as DbHandle)
+                conn.rollback()
+                conn.autoCommit = true
+                null
+            }
+            .method("upsert") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.upsert() expects a table name")
+                val data = args.getOrNull(1) as? LTMap ?: throw RuntimeError("database.upsert() expects a map of column values")
+                val conflictColumn = args.getOrNull(2)?.toString() ?: throw RuntimeError("database.upsert() expects a conflict column")
+                val columns = data.entries.keys.map { it.toString() }
+                val placeholders = columns.joinToString(", ") { "?" }
+                val updateClause = columns.filter { it != conflictColumn }.joinToString(", ") { "$it = excluded.$it" }
+                val sql = "INSERT INTO $table (${columns.joinToString(", ")}) VALUES ($placeholders) " +
+                    "ON CONFLICT($conflictColumn) DO UPDATE SET $updateClause"
+                conn.prepareStatement(sql).use { stmt ->
+                    columns.forEachIndexed { i, col -> stmt.setObject(i + 1, data.entries[col]) }
+                    stmt.executeUpdate()
+                }
+                null
+            }
+            .method("exists") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val table = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.exists() expects a table name")
+                val condition = args.getOrNull(1)?.toString() ?: "1=1"
+                conn.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT 1 FROM $table WHERE $condition LIMIT 1").use { rs -> rs.next() }
+                }
+            }
+            .method("queryOne") { _, instance, args ->
+                val conn = connection(instance as DbHandle)
+                val sql = args.getOrNull(0)?.toString() ?: throw RuntimeError("database.queryOne() expects a query")
+                conn.createStatement().use { stmt ->
+                    resultSetToArray(stmt.executeQuery(sql)).items.firstOrNull()
+                }
+            }
+            .method("lastInsertId") { _, instance, _ ->
+                val conn = connection(instance as DbHandle)
+                conn.createStatement().use { stmt ->
+                    stmt.executeQuery("SELECT last_insert_rowid() AS id").use { rs -> if (rs.next()) rs.getLong("id") else 0L }
+                }
+            }
         r.registerType(type)
     }
 
-    private fun connectionOf(handle: DbHandle): Connection =
+    private fun connection(handle: DbHandle): Connection =
         handle.connection ?: defaultHandle?.connection
         ?: throw RuntimeError("Database is not connected; call database.connect(path) first")
 

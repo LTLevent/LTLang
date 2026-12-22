@@ -12,6 +12,7 @@ import org.bukkit.block.Block
 import org.bukkit.entity.Entity
 import org.bukkit.entity.LivingEntity
 import org.bukkit.persistence.PersistentDataType
+import org.bukkit.util.Vector
 
 object ExtendedEntityBlockApi {
 
@@ -107,6 +108,72 @@ object ExtendedEntityBlockApi {
                 GlobalFunctions.runOnMain(plugin) { entity.persistentDataContainer.remove(namespacedKey(plugin, key)) }
                 null
             }
+            .method("addVelocity") { _, instance, args ->
+                val entity = instance as Entity
+                val add = velocityArgs(args, 0, "addVelocity")
+                GlobalFunctions.runOnMain(plugin) { entity.velocity = entity.velocity.clone().add(add) }
+                null
+            }
+            .method("launch") { _, instance, args ->
+                val entity = instance as Entity
+                val usesVector = args.getOrNull(0).let { it is WrappedObject && it.handle is Vector } || args.getOrNull(0) is Vector
+                val direction: Vector
+                val power: Double
+                if (usesVector) {
+                    direction = velocityArgs(args, 0, "launch")
+                    power = (args.getOrNull(1) as? Number)?.toDouble() ?: 1.0
+                } else {
+                    direction = velocityArgs(args, 0, "launch")
+                    power = (args.getOrNull(3) as? Number)?.toDouble() ?: 1.0
+                }
+                val normalized = if (direction.lengthSquared() == 0.0) Vector(0.0, 1.0, 0.0) else direction.clone().normalize()
+                GlobalFunctions.runOnMain(plugin) { entity.velocity = normalized.multiply(power) }
+                null
+            }
+            .method("knockback") { _, instance, args ->
+                val entity = instance as Entity
+                val source = GlobalFunctions.locationFromValue(args.getOrNull(0))
+                    ?: throw RuntimeError("knockback() expects a location or entity as the source")
+                val horizontal = (args.getOrNull(1) as? Number)?.toDouble() ?: 0.5
+                val vertical = (args.getOrNull(2) as? Number)?.toDouble() ?: 0.5
+                GlobalFunctions.runOnMain(plugin) {
+                    val loc = entity.location
+                    val dx = loc.x - source.x
+                    val dz = loc.z - source.z
+                    val horizDist = Math.sqrt(dx * dx + dz * dz).let { if (it == 0.0) 1.0 else it }
+                    entity.velocity = Vector(dx / horizDist * horizontal, vertical, dz / horizDist * horizontal)
+                }
+                null
+            }
+            .method("stop") { _, instance, _ ->
+                GlobalFunctions.runOnMain(plugin) { (instance as Entity).velocity = Vector(0.0, 0.0, 0.0) }
+                null
+            }
+            .method("pullTowards") { _, instance, args ->
+                val entity = instance as Entity
+                val target = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("pullTowards() expects a location or entity")
+                val strength = (args.getOrNull(1) as? Number)?.toDouble() ?: 0.5
+                GlobalFunctions.runOnMain(plugin) {
+                    val loc = entity.location
+                    val dx = target.x - loc.x
+                    val dy = target.y - loc.y
+                    val dz = target.z - loc.z
+                    val distance = Math.sqrt(dx * dx + dy * dy + dz * dz).let { if (it == 0.0) 1.0 else it }
+                    entity.velocity = Vector(dx / distance * strength, dy / distance * strength, dz / distance * strength)
+                }
+                null
+            }
+            .method("getVelocityLength") { _, instance, _ -> (instance as Entity).velocity.length() }
+            .method("getTicksLived") { _, instance, _ -> (instance as Entity).ticksLived.toLong() }
+            .method("setTicksLived") { _, instance, args ->
+                val entity = instance as Entity
+                val ticks = (args.getOrNull(0) as? Number)?.toInt() ?: throw RuntimeError("setTicksLived() expects a tick count")
+                GlobalFunctions.runOnMain(plugin) { entity.ticksLived = ticks }
+                null
+            }
+            .method("getVehicle") { _, instance, _ ->
+                (instance as Entity).vehicle?.let { WrappedObject("entity", it) }
+            }
         r.registerType(type)
     }
 
@@ -176,5 +243,15 @@ object ExtendedEntityBlockApi {
         is Entity -> value
         is WrappedObject -> value.handle as? Entity ?: throw RuntimeError("$methodName() expects an entity")
         else -> throw RuntimeError("$methodName() expects an entity")
+    }
+
+    private fun velocityArgs(args: List<Any?>, index: Int, methodName: String): Vector {
+        val first = args.getOrNull(index)
+        if (first is WrappedObject && first.handle is Vector) return first.handle as Vector
+        if (first is Vector) return first
+        val x = (args.getOrNull(index) as? Number)?.toDouble() ?: throw RuntimeError("$methodName() expects a vector or numeric x/y/z")
+        val y = (args.getOrNull(index + 1) as? Number)?.toDouble() ?: throw RuntimeError("$methodName() expects a vector or numeric x/y/z")
+        val z = (args.getOrNull(index + 2) as? Number)?.toDouble() ?: throw RuntimeError("$methodName() expects a vector or numeric x/y/z")
+        return Vector(x, y, z)
     }
 }

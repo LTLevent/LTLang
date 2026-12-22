@@ -91,6 +91,29 @@ object ConfigApi {
                 val handle = instance as ConfigHandle
                 LTArray(handle.yaml.getStringList(args.getOrNull(0)?.toString() ?: throw RuntimeError("config.getStringList() expects a path")).map { it as Any? }.toMutableList())
             }
+            .method("getLong") { _, instance, args ->
+                val handle = instance as ConfigHandle
+                handle.yaml.getLong(args.getOrNull(0)?.toString() ?: throw RuntimeError("config.getLong() expects a path"), (args.getOrNull(1) as? Number)?.toLong() ?: 0L)
+            }
+            .method("isSet") { _, instance, args ->
+                val handle = instance as ConfigHandle
+                handle.yaml.isSet(args.getOrNull(0)?.toString() ?: throw RuntimeError("config.isSet() expects a path"))
+            }
+            .method("getSection") { _, instance, args ->
+                val handle = instance as ConfigHandle
+                val path = args.getOrNull(0)?.toString() ?: throw RuntimeError("config.getSection() expects a path")
+                fromYaml(handle.yaml.getConfigurationSection(path))
+            }
+            .method("isConfigurationSection") { _, instance, args ->
+                val handle = instance as ConfigHandle
+                handle.yaml.isConfigurationSection(args.getOrNull(0)?.toString() ?: throw RuntimeError("config.isConfigurationSection() expects a path"))
+            }
+            .method("exists") { _, instance, _ ->
+                (instance as ConfigHandle).file?.exists() ?: false
+            }
+            .method("getFileName") { _, instance, _ ->
+                (instance as ConfigHandle).file?.name
+            }
         r.registerType(type)
     }
 

@@ -59,7 +59,7 @@ class LTClass(
         return superclass?.findMethod(name)
     }
 
-    fun isSubclassOf(other: LTClass): Boolean {
+    fun isSubclass(other: LTClass): Boolean {
         var current: LTClass? = this
         while (current != null) {
             if (current === other) return true

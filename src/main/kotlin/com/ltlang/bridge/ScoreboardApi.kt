@@ -125,6 +125,37 @@ object ScoreboardApi {
                 GlobalFunctions.runOnMain(plugin) { manager?.let { player.scoreboard = it.mainScoreboard } }
                 null
             }
+            .method("getScore") { _, instance, args ->
+                val handle = instance as ScoreboardHandle
+                val entry = args.getOrNull(0)?.toString() ?: return@method null
+                handle.scoreboard.getObjective(handle.objectiveName)?.getScore(entry)?.score?.toLong()
+            }
+            .method("clear") { _, instance, _ ->
+                val handle = instance as ScoreboardHandle
+                GlobalFunctions.runOnMain(plugin) {
+                    for (entry in handle.lines.values.toList()) handle.scoreboard.resetScores(entry)
+                    handle.lines.clear()
+                }
+                null
+            }
+            .method("getLines") { _, instance, _ ->
+                val handle = instance as ScoreboardHandle
+                com.ltlang.runtime.LTArray(handle.lines.entries.sortedBy { it.key }.map { it.value as Any? }.toMutableList())
+            }
+            .method("getTitle") { _, instance, _ ->
+                val handle = instance as ScoreboardHandle
+                handle.scoreboard.getObjective(handle.objectiveName)?.displayName
+            }
+            .method("resetScore") { _, instance, args ->
+                val handle = instance as ScoreboardHandle
+                val entry = args.getOrNull(0)?.toString() ?: return@method null
+                GlobalFunctions.runOnMain(plugin) { handle.scoreboard.resetScores(entry) }
+                null
+            }
+            .method("getEntries") { _, instance, _ ->
+                val handle = instance as ScoreboardHandle
+                com.ltlang.runtime.LTArray(handle.scoreboard.entries.map { it as Any? }.toMutableList())
+            }
         r.registerType(type)
     }
 

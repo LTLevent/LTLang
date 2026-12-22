@@ -52,6 +52,83 @@ object HashApi {
                 try { String(Base64.getDecoder().decode(textArg(args, 0, "base64Decode")), Charsets.UTF_8) }
                 catch (_: IllegalArgumentException) { throw RuntimeError("base64Decode() received invalid Base64 data") }
             }
+            .method("hmacSha256") { _, _, args ->
+                val key = textArg(args, 0, "hmacSha256")
+                val message = textArg(args, 1, "hmacSha256")
+                hmac("HmacSHA256", key, message)
+            }
+            .method("sha256File") { _, _, args ->
+                val path = textArg(args, 0, "sha256File")
+                val file = java.io.File(path)
+                if (!file.isFile) throw RuntimeError("sha256File(): file not found: $path")
+                val digest = MessageDigest.getInstance("SHA-256")
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                bytesToHex(digest.digest())
+            }
+            .method("randomHex") { _, _, args ->
+                val length = (args.getOrNull(0) as? Number)?.toInt() ?: 16
+                bytesToHex(randomBytes(length))
+            }
+            .method("crc32") { _, _, args ->
+                val text = textArg(args, 0, "crc32")
+                val crc = java.util.zip.CRC32()
+                crc.update(text.toByteArray(Charsets.UTF_8))
+                java.lang.Long.toHexString(crc.value)
+            }
+            .method("hmacSha512") { _, _, args ->
+                val key = textArg(args, 0, "hmacSha512")
+                val message = textArg(args, 1, "hmacSha512")
+                hmac("HmacSHA512", key, message)
+            }
+            .method("hmacMd5") { _, _, args ->
+                val key = textArg(args, 0, "hmacMd5")
+                val message = textArg(args, 1, "hmacMd5")
+                hmac("HmacMD5", key, message)
+            }
+            .method("sha3_512") { _, _, args -> digestHex("SHA3-512", textArg(args, 0, "sha3_512")) }
+            .method("randomInt") { _, _, args ->
+                val min = (args.getOrNull(0) as? Number)?.toInt() ?: 0
+                val max = (args.getOrNull(1) as? Number)?.toInt() ?: Int.MAX_VALUE
+                if (max <= min) throw RuntimeError("randomInt() expects max to be greater than min")
+                (min + SecureRandom().nextInt(max - min)).toLong()
+            }
+            .method("randomUUID") { _, _, _ -> java.util.UUID.randomUUID().toString() }
+            .method("hashFile") { _, _, args ->
+                val path = textArg(args, 0, "hashFile")
+                val algorithm = args.getOrNull(1)?.toString() ?: "SHA-256"
+                val file = java.io.File(path)
+                if (!file.isFile) throw RuntimeError("hashFile(): file not found: $path")
+                val digest = MessageDigest.getInstance(algorithm)
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        digest.update(buffer, 0, read)
+                    }
+                }
+                bytesToHex(digest.digest())
+            }
+            .method("base64UrlEncode") { _, _, args ->
+                Base64.getUrlEncoder().withoutPadding().encodeToString(textArg(args, 0, "base64UrlEncode").toByteArray(Charsets.UTF_8))
+            }
+            .method("base64UrlDecode") { _, _, args ->
+                try { String(Base64.getUrlDecoder().decode(textArg(args, 0, "base64UrlDecode")), Charsets.UTF_8) }
+                catch (_: IllegalArgumentException) { throw RuntimeError("base64UrlDecode() received invalid Base64 data") }
+            }
+            .method("verifyChecksum") { _, _, args ->
+                val text = textArg(args, 0, "verifyChecksum")
+                val expected = args.getOrNull(1)?.toString() ?: throw RuntimeError("verifyChecksum() expects an expected hash")
+                val algorithm = args.getOrNull(2)?.toString() ?: "SHA-256"
+                constantTimeEquals(digestHex(algorithm, text), expected)
+            }
         r.registerType(type)
     }
 
@@ -103,4 +180,10 @@ object HashApi {
 
     private fun constantTimeEquals(a: String, b: String): Boolean =
         MessageDigest.isEqual(a.toByteArray(Charsets.UTF_8), b.toByteArray(Charsets.UTF_8))
+
+    private fun hmac(algorithm: String, key: String, message: String): String {
+        val mac = javax.crypto.Mac.getInstance(algorithm)
+        mac.init(javax.crypto.spec.SecretKeySpec(key.toByteArray(Charsets.UTF_8), algorithm))
+        return bytesToHex(mac.doFinal(message.toByteArray(Charsets.UTF_8)))
+    }
 }

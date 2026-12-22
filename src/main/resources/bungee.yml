@@ -1,0 +1,5 @@
+name: LTLang
+main: com.ltlang.bungee.LTLangBungeePlugin
+version: ${version}
+author: LTLevent
+description: Embeddable indentation-based scripting engine for BungeeCord.

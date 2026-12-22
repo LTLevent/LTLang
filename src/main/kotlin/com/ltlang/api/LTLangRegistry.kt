@@ -39,7 +39,7 @@ object LTLangRegistry {
     }
 
     fun registerType(handler: TypeHandler, boundClass: Class<*>) {
-        handler.boundTo(boundClass)
+        handler.bound(boundClass)
         registerType(handler)
     }
 
@@ -156,7 +156,7 @@ object LTLangRegistry {
 
     fun allEvents(): Collection<EventDefinition> = events.values
 
-    fun cancelHandlerFor(name: String): EventCancelHandler? = eventCancelHandlers[canonicalEventName(name)]
+    fun cancelHandler(name: String): EventCancelHandler? = eventCancelHandlers[canonicalEventName(name)]
 
     fun registerGlobalFunction(name: String, function: NativeFunction) {
         globalFunctions[name] = function

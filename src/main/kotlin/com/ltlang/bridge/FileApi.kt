@@ -83,6 +83,42 @@ object FileApi {
             file.writeText(lines.items.joinToString(System.lineSeparator()) { it?.toString() ?: "" }, Charsets.UTF_8)
             true
         }
+        r.registerGlobalFunction("fileRename") { _, args ->
+            val file = resolve(plugin, args.getOrNull(0)?.toString() ?: throw RuntimeError("fileRename() expects a path"))
+            val newName = args.getOrNull(1)?.toString() ?: throw RuntimeError("fileRename() expects a new name")
+            if (!file.exists()) throw RuntimeError("File not found: ${args.getOrNull(0)}")
+            val target = File(file.parentFile, newName)
+            file.renameTo(target)
+        }
+        r.registerGlobalFunction("fileLastModified") { _, args ->
+            val file = resolve(plugin, args.getOrNull(0)?.toString() ?: throw RuntimeError("fileLastModified() expects a path"))
+            if (!file.exists()) null else file.lastModified() / 1000
+        }
+        r.registerGlobalFunction("fileListRecursive") { _, args ->
+            val dir = resolve(plugin, args.getOrNull(0)?.toString() ?: "")
+            if (!dir.isDirectory) return@registerGlobalFunction LTArray(mutableListOf())
+            val base = dir.canonicalFile
+            val paths = dir.walkTopDown().filter { it != base && it.isFile }
+                .map { it.canonicalFile.path.removePrefix(base.path).trimStart(File.separatorChar).replace(File.separatorChar, '/') as Any? }
+                .toMutableList()
+            LTArray(paths)
+        }
+        r.registerGlobalFunction("fileDeleteDirectory") { _, args ->
+            val dir = resolve(plugin, args.getOrNull(0)?.toString() ?: throw RuntimeError("fileDeleteDirectory() expects a path"))
+            if (!dir.isDirectory) throw RuntimeError("Directory not found: ${args.getOrNull(0)}")
+            dir.deleteRecursively()
+        }
+        r.registerGlobalFunction("fileIsEmpty") { _, args ->
+            val file = resolve(plugin, args.getOrNull(0)?.toString() ?: throw RuntimeError("fileIsEmpty() expects a path"))
+            when {
+                file.isDirectory -> file.listFiles()?.isEmpty() ?: true
+                file.isFile -> file.length() == 0L
+                else -> throw RuntimeError("Path not found: ${args.getOrNull(0)}")
+            }
+        }
+        r.registerGlobalFunction("fileAbsolutePath") { _, args ->
+            resolve(plugin, args.getOrNull(0)?.toString() ?: throw RuntimeError("fileAbsolutePath() expects a path")).absolutePath
+        }
     }
 
     private fun resolve(plugin: LTLangPlugin, path: String): File {

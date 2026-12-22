@@ -85,11 +85,20 @@ object GameTypeHandlers {
             .method("getLocation") { _, instance, _ -> WrappedObject("location", (instance as Player).location) }
             .method("teleport") { _, instance, args ->
                 val player = instance as Player
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("teleport() expects a location")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("teleport() expects a location")
                 GlobalFunctions.runOnMain(plugin) { player.teleport(location) }
                 null
             }
             .method("getInventory") { _, instance, _ -> WrappedObject("inventory", (instance as Player).inventory) }
+            .method("openInventory") { _, instance, args ->
+                val player = instance as Player
+                val rawTarget = args.getOrNull(0)
+                val inventory = (rawTarget as? WrappedObject)?.handle as? Inventory
+                    ?: rawTarget as? Inventory
+                    ?: throw RuntimeError("openInventory() expects an inventory")
+                GlobalFunctions.runOnMain(plugin) { player.openInventory(inventory) }
+                null
+            }
             .method("getItemInHand") { _, instance, _ ->
                 val item = (instance as Player).inventory.itemInMainHand
                 if (item.type == Material.AIR) null else WrappedObject("item", item)
@@ -154,7 +163,7 @@ object GameTypeHandlers {
             }
             .method("setVelocity") { _, instance, args ->
                 val player = instance as Player
-                val vec = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("setVelocity() expects a vector")
+                val vec = vector(args.getOrNull(0)) ?: throw RuntimeError("setVelocity() expects a vector")
                 GlobalFunctions.runOnMain(plugin) { player.velocity = vec }
                 null
             }
@@ -328,7 +337,7 @@ object GameTypeHandlers {
             .method("getDirection") { _, instance, _ -> WrappedObject("vector", (instance as Location).direction) }
             .method("setDirection") { _, instance, args ->
                 val loc = instance as Location
-                val vec = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("setDirection() expects a vector")
+                val vec = vector(args.getOrNull(0)) ?: throw RuntimeError("setDirection() expects a vector")
                 loc.direction = vec
                 null
             }
@@ -350,12 +359,12 @@ object GameTypeHandlers {
             .method("setZ") { _, instance, args -> (instance as Vector).setZ((args.getOrNull(0) as? Number)?.toDouble() ?: 0.0); null }
             .method("add") { _, instance, args ->
                 val vec = (instance as Vector).clone()
-                val other = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("add() expects a vector")
+                val other = vector(args.getOrNull(0)) ?: throw RuntimeError("add() expects a vector")
                 WrappedObject("vector", vec.add(other))
             }
             .method("subtract") { _, instance, args ->
                 val vec = (instance as Vector).clone()
-                val other = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("subtract() expects a vector")
+                val other = vector(args.getOrNull(0)) ?: throw RuntimeError("subtract() expects a vector")
                 WrappedObject("vector", vec.subtract(other))
             }
             .method("multiply") { _, instance, args ->
@@ -365,19 +374,19 @@ object GameTypeHandlers {
             }
             .method("dot") { _, instance, args ->
                 val vec = instance as Vector
-                val other = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("dot() expects a vector")
+                val other = vector(args.getOrNull(0)) ?: throw RuntimeError("dot() expects a vector")
                 vec.dot(other)
             }
             .method("crossProduct") { _, instance, args ->
                 val vec = (instance as Vector).clone()
-                val other = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("crossProduct() expects a vector")
+                val other = vector(args.getOrNull(0)) ?: throw RuntimeError("crossProduct() expects a vector")
                 WrappedObject("vector", vec.crossProduct(other))
             }
             .method("length") { _, instance, _ -> (instance as Vector).length() }
             .method("lengthSquared") { _, instance, _ -> (instance as Vector).lengthSquared() }
             .method("distance") { _, instance, args ->
                 val vec = instance as Vector
-                val other = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("distance() expects a vector")
+                val other = vector(args.getOrNull(0)) ?: throw RuntimeError("distance() expects a vector")
                 vec.distance(other)
             }
             .method("normalize") { _, instance, _ -> WrappedObject("vector", (instance as Vector).clone().normalize()) }
@@ -449,7 +458,7 @@ object GameTypeHandlers {
             .method("getSpawnLocation") { _, instance, _ -> WrappedObject("location", (instance as World).spawnLocation) }
             .method("setSpawnLocation") { _, instance, args ->
                 val world = instance as World
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("setSpawnLocation() expects a location")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("setSpawnLocation() expects a location")
                 GlobalFunctions.runOnMain(plugin) { world.spawnLocation = location }
                 null
             }
@@ -468,14 +477,14 @@ object GameTypeHandlers {
             }
             .method("createExplosion") { _, instance, args ->
                 val world = instance as World
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("createExplosion() expects a location")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("createExplosion() expects a location")
                 val power = (args.getOrNull(1) as? Number)?.toFloat() ?: 4f
                 GlobalFunctions.runOnMain(plugin) { world.createExplosion(location, power) }
                 null
             }
             .method("strikeLightning") { _, instance, args ->
                 val world = instance as World
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("strikeLightning() expects a location")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("strikeLightning() expects a location")
                 GlobalFunctions.runOnMain(plugin) { world.strikeLightning(location) }
                 null
             }
@@ -483,7 +492,7 @@ object GameTypeHandlers {
                 val world = instance as World
                 val ruleName = args.getOrNull(0)?.toString() ?: throw RuntimeError("setGameRule() expects a rule name")
                 val valueText = args.getOrNull(1)?.toString() ?: throw RuntimeError("setGameRule() expects a value")
-                val rule: org.bukkit.GameRule<Any> = org.bukkit.GameRule.getByName<Any>(ruleName) ?: throw RuntimeError("Unknown game rule '$ruleName'")
+                val rule = org.bukkit.GameRule.getByName(ruleName) ?: throw RuntimeError("Unknown game rule '$ruleName'")
                 GlobalFunctions.runOnMain(plugin) { setGameRuleValueFromString(world, rule, valueText) }
                 null
             }
@@ -507,15 +516,15 @@ object GameTypeHandlers {
             }
             .method("dropItem") { _, instance, args ->
                 val world = instance as World
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("dropItem() expects a location")
-                val item = itemOf(args.getOrNull(1)) ?: throw RuntimeError("dropItem() expects an item")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("dropItem() expects a location")
+                val item = item(args.getOrNull(1)) ?: throw RuntimeError("dropItem() expects an item")
                 var dropped: org.bukkit.entity.Item? = null
                 GlobalFunctions.runOnMain(plugin) { dropped = world.dropItem(location, item) }
                 dropped?.let { WrappedObject("entity", it) }
             }
             .method("spawnEntity") { _, instance, args ->
                 val world = instance as World
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("spawnEntity() expects a location")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("spawnEntity() expects a location")
                 val typeName = args.getOrNull(1)?.toString()?.uppercase() ?: throw RuntimeError("spawnEntity() expects an entity type")
                 val entityType = runCatching { org.bukkit.entity.EntityType.valueOf(typeName) }.getOrNull()
                     ?: throw RuntimeError("Unknown entity type '$typeName'")
@@ -608,25 +617,25 @@ object GameTypeHandlers {
             .method("setItem") { _, instance, args ->
                 val inventory = instance as Inventory
                 val slot = (args.getOrNull(0) as? Number)?.toInt() ?: throw RuntimeError("setItem() expects a slot number")
-                val item = itemOf(args.getOrNull(1))
+                val item = item(args.getOrNull(1))
                 GlobalFunctions.runOnMain(plugin) { inventory.setItem(slot, item) }
                 null
             }
             .method("addItem") { _, instance, args ->
                 val inventory = instance as Inventory
-                val item = itemOf(args.getOrNull(0)) ?: throw RuntimeError("addItem() expects an item")
+                val item = item(args.getOrNull(0)) ?: throw RuntimeError("addItem() expects an item")
                 GlobalFunctions.runOnMain(plugin) { inventory.addItem(item) }
                 null
             }
             .method("removeItem") { _, instance, args ->
                 val inventory = instance as Inventory
-                val item = itemOf(args.getOrNull(0)) ?: throw RuntimeError("removeItem() expects an item")
+                val item = item(args.getOrNull(0)) ?: throw RuntimeError("removeItem() expects an item")
                 GlobalFunctions.runOnMain(plugin) { inventory.removeItem(item) }
                 null
             }
             .method("clear") { _, instance, _ -> GlobalFunctions.runOnMain(plugin) { (instance as Inventory).clear() }; null }
             .method("contains") { _, instance, args ->
-                val item = itemOf(args.getOrNull(0)) ?: return@method false
+                val item = item(args.getOrNull(0)) ?: return@method false
                 (instance as Inventory).contains(item.type)
             }
             .method("firstEmpty") { _, instance, _ -> (instance as Inventory).firstEmpty().toLong() }
@@ -657,13 +666,13 @@ object GameTypeHandlers {
                 if (slot != null) {
                     GlobalFunctions.runOnMain(plugin) { inventory.clear(slot) }
                 } else {
-                    val item = itemOf(args.getOrNull(0)) ?: throw RuntimeError("remove() expects a slot number or an item")
+                    val item = item(args.getOrNull(0)) ?: throw RuntimeError("remove() expects a slot number or an item")
                     GlobalFunctions.runOnMain(plugin) { inventory.remove(item) }
                 }
                 null
             }
             .method("all") { _, instance, args ->
-                val item = itemOf(args.getOrNull(0)) ?: throw RuntimeError("all() expects an item")
+                val item = item(args.getOrNull(0)) ?: throw RuntimeError("all() expects an item")
                 val matches = (instance as Inventory).all(item.type)
                 LTMap(LinkedHashMap(matches.mapKeys { it.key.toLong() as Any }.mapValues { WrappedObject("item", it.value) as Any? }))
             }
@@ -749,7 +758,7 @@ object GameTypeHandlers {
             }
             .method("isSimilar") { _, instance, args ->
                 val item = instance as ItemStack
-                val other = itemOf(args.getOrNull(0)) ?: return@method false
+                val other = item(args.getOrNull(0)) ?: return@method false
                 item.isSimilar(other)
             }
             .method("clone") { _, instance, _ -> WrappedObject("item", (instance as ItemStack).clone()) }
@@ -792,13 +801,13 @@ object GameTypeHandlers {
             }
             .method("setVelocity") { _, instance, args ->
                 val entity = instance as Entity
-                val vec = vectorOf(args.getOrNull(0)) ?: throw RuntimeError("setVelocity() expects a vector")
+                val vec = vector(args.getOrNull(0)) ?: throw RuntimeError("setVelocity() expects a vector")
                 GlobalFunctions.runOnMain(plugin) { entity.velocity = vec }
                 null
             }
             .method("teleport") { _, instance, args ->
                 val entity = instance as Entity
-                val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("teleport() expects a location")
+                val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("teleport() expects a location")
                 GlobalFunctions.runOnMain(plugin) { entity.teleport(location) }
                 null
             }
@@ -884,7 +893,7 @@ object GameTypeHandlers {
             .method("setEquipment") { _, instance, args ->
                 val living = instance as? org.bukkit.entity.LivingEntity ?: throw RuntimeError("Entity is not a living entity")
                 val slot = args.getOrNull(0)?.toString()?.uppercase() ?: "HAND"
-                val item = itemOf(args.getOrNull(1))
+                val item = item(args.getOrNull(1))
                 val equipment = living.equipment ?: throw RuntimeError("This entity has no equipment slots")
                 GlobalFunctions.runOnMain(plugin) {
                     when (slot) {
@@ -913,7 +922,7 @@ object GameTypeHandlers {
         }
     }
 
-    private fun vectorOf(value: Any?): Vector? = when (value) {
+    private fun vector(value: Any?): Vector? = when (value) {
         is Vector -> value
         is WrappedObject -> value.handle as? Vector
         is LTArray -> {
@@ -928,7 +937,7 @@ object GameTypeHandlers {
         else -> null
     }
 
-    private fun itemOf(value: Any?): ItemStack? = when (value) {
+    private fun item(value: Any?): ItemStack? = when (value) {
         is ItemStack -> value
         is WrappedObject -> value.handle as? ItemStack
         is String -> runCatching { Material.valueOf(value.uppercase()) }.getOrNull()?.let { ItemStack(it) }

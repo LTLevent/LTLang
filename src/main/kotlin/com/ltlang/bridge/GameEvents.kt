@@ -331,6 +331,18 @@ object GameEvents {
         ) { raw -> (raw as EntityDamageEvent).isCancelled = true }
         r.registerEvent(
             EventDefinition(
+                "on_entity_damage",
+                listOf(
+                    param("entity", "entity") { raw -> (raw as EntityDamageEvent).entity },
+                    param("attacker", "entity") { raw -> (raw as? EntityDamageByEntityEvent)?.damager },
+                    param("damage", "number") { raw -> (raw as EntityDamageEvent).damage }
+                ),
+                true,
+                EntityDamageEvent::class.java
+            )
+        ) { raw -> (raw as EntityDamageEvent).isCancelled = true }
+        r.registerEvent(
+            EventDefinition(
                 "on_heal",
                 listOf(
                     param("player", "player") { raw -> (raw as EntityRegainHealthEvent).entity },

@@ -93,6 +93,33 @@ object InventoryExtendedApi {
                 }
                 removed
             }
+            .method("clearAll") { _, instance, _ ->
+                val inventory = instance as Inventory
+                GlobalFunctions.runOnMain(plugin) { inventory.clear() }
+                null
+            }
+            .method("addItem") { _, instance, args ->
+                val inventory = instance as Inventory
+                val item = itemArg(args, 0, "addItem")
+                var leftover = 0
+                GlobalFunctions.runOnMain(plugin) { leftover = inventory.addItem(item).values.sumOf { it.amount } }
+                leftover.toLong()
+            }
+            .method("getItem") { _, instance, args ->
+                val inventory = instance as Inventory
+                val slot = (args.getOrNull(0) as? Number)?.toInt() ?: throw RuntimeError("getItem() expects a slot number")
+                inventory.getItem(slot)?.let { WrappedObject("item", it) }
+            }
+            .method("isFull") { _, instance, _ -> (instance as Inventory).firstEmpty() == -1 }
+            .method("findItem") { _, instance, args ->
+                val inventory = instance as Inventory
+                val item = itemArg(args, 0, "findItem")
+                val slot = inventory.contents.indexOfFirst { it != null && it.isSimilar(item) }
+                if (slot < 0) null else slot.toLong()
+            }
+            .method("toArray") { _, instance, _ ->
+                LTArray((instance as Inventory).contents.map { it?.let { item -> WrappedObject("item", item) } }.toMutableList())
+            }
         r.registerType(type)
     }
 

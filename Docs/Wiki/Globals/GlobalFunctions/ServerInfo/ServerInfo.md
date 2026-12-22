@@ -1,0 +1,3 @@
+# Globals / GlobalFunctions / ServerInfo
+
+**This is a sub-section, not a separate module.** The server-info functions grouped under this folder (`getTPS`, `getOnlineCount`, `getMaxPlayers`, `getServerVersion`, `getPlugin`, `getPlugins`, `isPluginEnabled`, `getBukkitVersion`, `getPluginUptime`, `getUsedMemoryMB`, `getMaxMemoryMB`, `getWorldCount`, `isServerWhitelisted`, `broadcastTo`, `getAllowedPlayerCount`, `kickAll`) are part of GlobalFunctions, fully documented there in section 9, "Server Info" — including the note that several of these duplicate functions in SystemAPI, GeneralUtilAPI, and ProtocolAPI under different names. See GlobalFunctions, and PlatformAPI for a cross-reference table of where every server-info function actually lives.

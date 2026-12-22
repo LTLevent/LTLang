@@ -25,11 +25,33 @@ object BukkitTypes {
                 runOnMain(plugin) { if (player.isOnline) player.sendMessage(message) }
                 null
             }
+            .method("sendActionBar") { _, instance, args ->
+                val player = instance as Player
+                val message = args.firstOrNull()?.toString() ?: ""
+                runOnMain(plugin) { if (player.isOnline) player.sendActionBar(net.kyori.adventure.text.Component.text(message)) }
+                null
+            }
+            .method("kick") { _, instance, args ->
+                val player = instance as Player
+                val reason = args.firstOrNull()?.toString() ?: "Kicked"
+                runOnMain(plugin) { if (player.isOnline) player.kick(net.kyori.adventure.text.Component.text(reason)) }
+                null
+            }
+            .method("getPing") { _, instance, _ -> (instance as Player).ping.toLong() }
         LTLangRegistry.registerType(playerType, Player::class.java)
 
         val messageType = TypeHandler("message")
             .property("content") { _, instance ->
                 PlainTextComponentSerializer.plainText().serialize(instance as net.kyori.adventure.text.Component)
+            }
+            .method("isEmpty") { _, instance, _ ->
+                PlainTextComponentSerializer.plainText().serialize(instance as net.kyori.adventure.text.Component).isEmpty()
+            }
+            .method("length") { _, instance, _ ->
+                PlainTextComponentSerializer.plainText().serialize(instance as net.kyori.adventure.text.Component).length.toLong()
+            }
+            .method("toUpperCase") { _, instance, _ ->
+                PlainTextComponentSerializer.plainText().serialize(instance as net.kyori.adventure.text.Component).uppercase()
             }
         LTLangRegistry.registerType(messageType)
 

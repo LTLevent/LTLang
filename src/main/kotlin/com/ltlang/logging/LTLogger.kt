@@ -1,11 +1,12 @@
 package com.ltlang.logging
 
 import com.ltlang.LTLangPlugin
+import com.ltlang.api.LTLangLog
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
-class LTLogger(private val plugin: LTLangPlugin) {
+class LTLogger(private val plugin: LTLangPlugin) : LTLangLog {
     private val logFile: File = File(plugin.dataFolder, "logs/latest.log")
     private val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
@@ -15,18 +16,18 @@ class LTLogger(private val plugin: LTLangPlugin) {
     }
 
     @Synchronized
-    fun info(message: String) = write("INFO", message)
+    override fun info(message: String) = write("INFO", message)
 
     @Synchronized
-    fun warn(message: String) = write("WARN", message)
+    override fun warn(message: String) = write("WARN", message)
 
     @Synchronized
-    fun debug(message: String) {
+    override fun debug(message: String) {
         if (plugin.configManager.getBoolean("debug", false)) write("DEBUG", message)
     }
 
     @Synchronized
-    fun error(message: String, throwable: Throwable? = null) {
+    override fun error(message: String, throwable: Throwable?) {
         write("ERROR", message)
         throwable?.let { write("ERROR", "${it::class.simpleName}: ${it.message}") }
     }

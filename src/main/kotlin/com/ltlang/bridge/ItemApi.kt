@@ -30,6 +30,20 @@ object ItemApi {
         r.registerGlobalFunction("item") { _, args -> buildItem(args) }
         r.registerGlobalFunction("createItem") { _, args -> buildItem(args) }
         r.registerGlobalFunction("createItemStack") { _, args -> buildItem(args) }
+        r.registerGlobalFunction("itemFromBase64") { _, args ->
+            val encoded = args.getOrNull(0)?.toString() ?: throw RuntimeError("itemFromBase64() expects a base64 string")
+            val bytes = try {
+                java.util.Base64.getDecoder().decode(encoded)
+            } catch (_: IllegalArgumentException) {
+                throw RuntimeError("itemFromBase64() received invalid Base64 data")
+            }
+            val item = org.bukkit.util.io.BukkitObjectInputStream(java.io.ByteArrayInputStream(bytes)).use { it.readObject() as ItemStack }
+            WrappedObject("item", item)
+        }
+        r.registerGlobalFunction("isValidMaterial") { _, args ->
+            val name = args.getOrNull(0)?.toString()?.uppercase() ?: return@registerGlobalFunction false
+            Material.getMaterial(name) != null
+        }
     }
 
     private fun buildItem(args: List<Any?>): WrappedObject {
@@ -101,14 +115,14 @@ object ItemApi {
                 val item = instance as ItemStack
                 val enchantName = args.getOrNull(0)?.toString() ?: throw RuntimeError("addEnchantment() expects an enchantment name")
                 val level = (args.getOrNull(1) as? Number)?.toInt() ?: 1
-                val enchantment = enchantmentOf(enchantName) ?: throw RuntimeError("Unknown enchantment '$enchantName'")
+                val enchantment = enchantment(enchantName) ?: throw RuntimeError("Unknown enchantment '$enchantName'")
                 item.addUnsafeEnchantment(enchantment, level)
                 null
             }
             .method("removeEnchantment") { _, instance, args ->
                 val item = instance as ItemStack
                 val enchantName = args.getOrNull(0)?.toString() ?: throw RuntimeError("removeEnchantment() expects an enchantment name")
-                val enchantment = enchantmentOf(enchantName) ?: return@method null
+                val enchantment = enchantment(enchantName) ?: return@method null
                 item.removeEnchantment(enchantment)
                 null
             }
@@ -121,7 +135,7 @@ object ItemApi {
             }
             .method("hasEnchantment") { _, instance, args ->
                 val enchantName = args.getOrNull(0)?.toString() ?: return@method false
-                val enchantment = enchantmentOf(enchantName) ?: return@method false
+                val enchantment = enchantment(enchantName) ?: return@method false
                 (instance as ItemStack).containsEnchantment(enchantment)
             }
             .method("setCustomModelData") { _, instance, args ->
@@ -171,6 +185,70 @@ object ItemApi {
                 (instance as ItemStack).isSimilar(other)
             }
             .method("clone") { _, instance, _ -> WrappedObject("item", (instance as ItemStack).clone()) }
+            .method("addItemFlag") { _, instance, args ->
+                val item = instance as ItemStack
+                val name = args.getOrNull(0)?.toString()?.uppercase() ?: throw RuntimeError("addItemFlag() expects a flag name")
+                val flag = runCatching { org.bukkit.inventory.ItemFlag.valueOf(name) }.getOrNull() ?: throw RuntimeError("Unknown item flag '$name'")
+                item.itemMeta = item.itemMeta?.also { it.addItemFlags(flag) }
+                null
+            }
+            .method("isEmpty") { _, instance, _ -> (instance as ItemStack).type.isAir || instance.amount <= 0 }
+            .method("maxStackSize") { _, instance, _ -> (instance as ItemStack).maxStackSize.toLong() }
+            .method("removeItemFlag") { _, instance, args ->
+                val item = instance as ItemStack
+                val name = args.getOrNull(0)?.toString()?.uppercase() ?: throw RuntimeError("removeItemFlag() expects a flag name")
+                val flag = runCatching { org.bukkit.inventory.ItemFlag.valueOf(name) }.getOrNull() ?: throw RuntimeError("Unknown item flag '$name'")
+                item.itemMeta = item.itemMeta?.also { it.removeItemFlags(flag) }
+                null
+            }
+            .method("hasItemFlag") { _, instance, args ->
+                val name = args.getOrNull(0)?.toString()?.uppercase() ?: return@method false
+                val flag = runCatching { org.bukkit.inventory.ItemFlag.valueOf(name) }.getOrNull() ?: return@method false
+                (instance as ItemStack).itemMeta?.hasItemFlag(flag) ?: false
+            }
+            .method("hasLore") { _, instance, _ -> (instance as ItemStack).itemMeta?.hasLore() ?: false }
+            .method("getEnchantmentLevel") { _, instance, args ->
+                val enchantName = args.getOrNull(0)?.toString() ?: throw RuntimeError("getEnchantmentLevel() expects an enchantment name")
+                val enchantment = enchantment(enchantName) ?: throw RuntimeError("Unknown enchantment '$enchantName'")
+                (instance as ItemStack).getEnchantmentLevel(enchantment).toLong()
+            }
+            .method("getDurability") { _, instance, _ ->
+                val item = instance as ItemStack
+                val meta = item.itemMeta as? org.bukkit.inventory.meta.Damageable
+                meta?.damage?.toLong() ?: 0L
+            }
+            .method("setDurability") { _, instance, args ->
+                val item = instance as ItemStack
+                val damage = (args.getOrNull(0) as? Number)?.toInt() ?: throw RuntimeError("setDurability() expects a damage value")
+                item.itemMeta = (item.itemMeta as? org.bukkit.inventory.meta.Damageable)?.also { it.damage = damage }
+                null
+            }
+            .method("getMaxDurability") { _, instance, _ -> (instance as ItemStack).type.maxDurability.toLong() }
+            .method("repair") { _, instance, _ ->
+                val item = instance as ItemStack
+                item.itemMeta = (item.itemMeta as? org.bukkit.inventory.meta.Damageable)?.also { it.damage = 0 }
+                null
+            }
+            .method("isDamaged") { _, instance, _ ->
+                val item = instance as ItemStack
+                val meta = item.itemMeta as? org.bukkit.inventory.meta.Damageable
+                (meta?.damage ?: 0) > 0
+            }
+            .method("getItemFlags") { _, instance, _ ->
+                LTArray((instance as ItemStack).itemMeta?.itemFlags?.map { it.name as Any? }?.toMutableList() ?: mutableListOf())
+            }
+            .method("toBase64") { _, instance, _ ->
+                val item = instance as ItemStack
+                val out = java.io.ByteArrayOutputStream()
+                org.bukkit.util.io.BukkitObjectOutputStream(out).use { it.writeObject(item) }
+                java.util.Base64.getEncoder().encodeToString(out.toByteArray())
+            }
+            .method("giveTo") { _, instance, args ->
+                val item = instance as ItemStack
+                val player = GlobalFunctions.resolvePlayer(args.getOrNull(0)) ?: throw RuntimeError("giveTo() expects a player")
+                GlobalFunctions.runOnMain(plugin) { player.inventory.addItem(item.clone()) }
+                null
+            }
         r.registerType(type)
     }
 
@@ -178,7 +256,7 @@ object ItemApi {
         net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(component)
 
     @Suppress("DEPRECATION")
-    private fun enchantmentOf(name: String): Enchantment? {
+    private fun enchantment(name: String): Enchantment? {
         val key = NamespacedKey.minecraft(name.lowercase())
         return runCatching { org.bukkit.Registry.ENCHANTMENT.get(key) }.getOrNull()
             ?: Enchantment.getByKey(key)

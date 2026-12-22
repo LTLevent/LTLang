@@ -265,7 +265,7 @@ class Lexer(private val source: String) {
                 when {
                     c.isDigit() -> number()
                     c.isLetter() || c == '_' -> identifier()
-                    else -> throw LexException("Unexpected character '$c' (U+${c.code.toString(16).padStart(4, '0')})", line, start - lineStart + 1)
+                    else -> addToken(TokenType.INVALID, c.toString())
                 }
             }
         }

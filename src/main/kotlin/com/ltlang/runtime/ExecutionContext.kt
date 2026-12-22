@@ -25,7 +25,7 @@ class ExecutionContext(
             throw RuntimeError("Event '${currentEvent.name}' is not cancellable")
         }
         eventCancelled = true
-        registry.cancelHandlerFor(currentEvent.name)?.cancel(rawEvent)
+        registry.cancelHandler(currentEvent.name)?.cancel(rawEvent)
     }
 
     fun callUserFunction(name: String, args: List<Any?> = emptyList()): Any? =

@@ -5,7 +5,7 @@
 
   <h1>LTLang</h1>
 
-  <img src="https://img.shields.io/badge/Version-1.0.0-blue" />
+  <img src="https://img.shields.io/badge/Version-3.0.0-blue" />
   <img src="https://img.shields.io/badge/Platform-Paper-orange" />
   <img src="https://img.shields.io/badge/Language-Kotlin-purple" />
 </div>
@@ -24,7 +24,7 @@ LTLang is a simple scripting language made for Minecraft Paper servers. It's des
 We wanted to make server scripting feel less complicated and more enjoyable. That's what LTLang is all about.
 
 ### Fun Facts
-[Docs](Docs/)
+![Docs](Docs/)
 Use wiki_full.json file for wiki/ide
 I love u
 

@@ -48,7 +48,7 @@ class TypeHandler(val typeName: String) {
     var parent: TypeHandler? = null
     var boundClass: Class<*>? = null
 
-    fun boundTo(type: Class<*>): TypeHandler {
+    fun bound(type: Class<*>): TypeHandler {
         boundClass = type
         return this
     }
@@ -97,7 +97,11 @@ class TypeHandler(val typeName: String) {
 
     fun invokeMethod(name: String, argCount: Int, context: ExecutionContext, instance: Any, args: List<Any?>): Any? {
         val group = findMethodGroup(name)
-            ?: throw RuntimeError("No method '$name' on type '$typeName'")
+        if (group == null) {
+            val coerced = invokeViaCoercion(name, argCount, context, instance, args)
+                ?: throw RuntimeError("No method '$name' on type '$typeName'")
+            return coerced.value
+        }
         val overload = group.resolve(argCount)
             ?: throw RuntimeError(
                 "Method '$name' on type '$typeName' does not accept $argCount argument(s); " +
@@ -105,4 +109,26 @@ class TypeHandler(val typeName: String) {
             )
         return overload.handler.invoke(context, instance, args)
     }
+
+    private fun invokeViaCoercion(name: String, argCount: Int, context: ExecutionContext, instance: Any, args: List<Any?>): CoercedResult? {
+        for (candidateName in TypeCoercion.fallbackTypeNames(typeName)) {
+            val candidateHandler = LTLangRegistry.type(candidateName) ?: continue
+            val candidateGroup = candidateHandler.findMethodGroup(name) ?: continue
+            val overload = candidateGroup.resolve(argCount) ?: continue
+            val coercedInstance = TypeCoercion.coerce(instance, candidateName) ?: continue
+            return CoercedResult(overload.handler.invoke(context, coercedInstance, args))
+        }
+        return null
+    }
+
+    fun findPropertyWithCoercion(name: String): Pair<TypeHandler, String>? {
+        findProperty(name)?.let { return this to typeName }
+        for (candidateName in TypeCoercion.fallbackTypeNames(typeName)) {
+            val candidateHandler = LTLangRegistry.type(candidateName) ?: continue
+            if (candidateHandler.findProperty(name) != null) return candidateHandler to candidateName
+        }
+        return null
+    }
 }
+
+private class CoercedResult(val value: Any?)

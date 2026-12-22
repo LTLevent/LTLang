@@ -224,6 +224,35 @@ object HttpApi {
         r.registerGlobalFunction("httpParseJSON") { _, args -> fromJson(asResponseData(args.getOrNull(0)).body) }
         r.registerGlobalFunction("httpParseText") { _, args -> asResponseData(args.getOrNull(0)).body }
         r.registerGlobalFunction("httpParseXML") { _, args -> asResponseData(args.getOrNull(0)).body }
+        r.registerGlobalFunction("httpUrlEncode") { _, args ->
+            val text = args.getOrNull(0)?.toString() ?: ""
+            java.net.URLEncoder.encode(text, "UTF-8")
+        }
+        r.registerGlobalFunction("httpUrlDecode") { _, args ->
+            val text = args.getOrNull(0)?.toString() ?: ""
+            java.net.URLDecoder.decode(text, "UTF-8")
+        }
+        r.registerGlobalFunction("httpIsReachable") { _, args ->
+            val url = args.getOrNull(0)?.toString() ?: throw RuntimeError("httpIsReachable() expects a url")
+            runCatching {
+                val request = Request.Builder().url(url).head().build()
+                client.newCall(request).execute().use { resp -> resp.isSuccessful }
+            }.getOrDefault(false)
+        }
+        r.registerGlobalFunction("httpBuildQuery") { _, args ->
+            val map = args.getOrNull(0) as? LTMap ?: throw RuntimeError("httpBuildQuery() expects a map")
+            map.entries.entries.joinToString("&") { (k, v) ->
+                "${java.net.URLEncoder.encode(k.toString(), "UTF-8")}=${java.net.URLEncoder.encode(v?.toString() ?: "", "UTF-8")}"
+            }
+        }
+        r.registerGlobalFunction("httpGetJSON") { _, args ->
+            val url = args.getOrNull(0)?.toString() ?: throw RuntimeError("httpGetJSON() expects a url")
+            fromJson(asResponseData(simpleCall(plugin, "GET", url, null)).body)
+        }
+        r.registerGlobalFunction("httpPostJSON") { _, args ->
+            val url = args.getOrNull(0)?.toString() ?: throw RuntimeError("httpPostJSON() expects a url")
+            fromJson(asResponseData(simpleCall(plugin, "POST", url, args.getOrNull(1))).body)
+        }
     }
 
     private fun registerTypes(plugin: LTLangPlugin) {

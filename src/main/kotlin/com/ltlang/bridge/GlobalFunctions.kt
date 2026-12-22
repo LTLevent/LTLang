@@ -35,7 +35,9 @@ object GlobalFunctions {
         registerServerInfoFunctions(plugin)
         StandardLibrary.register()
         MinecraftModulesApi.register(plugin)
+        ControlApi.register(plugin)
         SystemApi.register(plugin)
+        VillagerDispatchApi.register(plugin)
         registerCleanupListener(plugin)
     }
 
@@ -76,12 +78,12 @@ object GlobalFunctions {
             null
         }
 
-        r.registerGlobalFunction("type") { _, args -> typeNameOf(args.getOrNull(0)) }
+        r.registerGlobalFunction("type") { _, args -> typeName(args.getOrNull(0)) }
         r.registerGlobalFunction("str") { _, args -> stringify(args.getOrNull(0)) }
         r.registerGlobalFunction("int") { _, args -> toLongValue(args.getOrNull(0)) }
         r.registerGlobalFunction("float") { _, args -> toDoubleValue(args.getOrNull(0)) }
         r.registerGlobalFunction("bool") { _, args -> com.ltlang.runtime.truthy(args.getOrNull(0)) }
-        r.registerGlobalFunction("len") { _, args -> lengthOf(args.getOrNull(0)) }
+        r.registerGlobalFunction("len") { context, args -> length(args.getOrNull(0), context) }
 
         r.registerGlobalFunction("range") { _, args ->
             val start = (args.getOrNull(0) as? Number)?.toLong() ?: throw RuntimeError("range() expects numbers")
@@ -205,7 +207,7 @@ object GlobalFunctions {
         r.registerGlobalFunction("playSound") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
             val soundName = args.getOrNull(1)?.toString() ?: return@registerGlobalFunction null
-            val sound = soundOf(soundName)
+            val sound = sound(soundName)
             runOnMain(plugin) {
                 if (sound != null) player.playSound(player.location, sound, 1f, 1f)
                 else player.playSound(player.location, soundName.lowercase(), 1f, 1f)
@@ -214,7 +216,7 @@ object GlobalFunctions {
         }
         r.registerGlobalFunction("stopSound") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
-            val sound = soundOf(args.getOrNull(1)?.toString())
+            val sound = sound(args.getOrNull(1)?.toString())
             runOnMain(plugin) { if (sound != null) player.stopSound(sound) else player.stopAllSounds() }
             null
         }
@@ -226,7 +228,7 @@ object GlobalFunctions {
             null
         }
         r.registerGlobalFunction("playParticle") { _, args ->
-            val location = locationOf(args.getOrNull(0)) ?: return@registerGlobalFunction null
+            val location = locationFromValue(args.getOrNull(0)) ?: return@registerGlobalFunction null
             val particle = runCatching { Particle.valueOf(args.getOrNull(1)?.toString()?.uppercase() ?: "") }.getOrNull()
                 ?: return@registerGlobalFunction null
             runOnMain(plugin) { location.world?.spawnParticle(particle, location, 10) }
@@ -288,37 +290,37 @@ object GlobalFunctions {
         val serverVars = LinkedHashMap<String, Any?>()
         val tempVars = LinkedHashMap<String, Any?>()
 
-        fun varsFor(player: Player) = playerVars.getOrPut(player.uniqueId) { LinkedHashMap() }
+        fun vars(player: Player) = playerVars.getOrPut(player.uniqueId) { LinkedHashMap() }
 
         r.registerGlobalFunction("setPlayerVar") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: throw RuntimeError("setPlayerVar() expects a player")
             val key = args.getOrNull(1)?.toString() ?: throw RuntimeError("setPlayerVar() expects a key")
-            varsFor(player)[key] = args.getOrNull(2)
+            vars(player)[key] = args.getOrNull(2)
             null
         }
         r.registerGlobalFunction("getPlayerVar") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
             val key = args.getOrNull(1)?.toString() ?: return@registerGlobalFunction null
-            varsFor(player)[key]
+            vars(player)[key]
         }
         r.registerGlobalFunction("hasPlayerVar") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction false
             val key = args.getOrNull(1)?.toString() ?: return@registerGlobalFunction false
-            varsFor(player).containsKey(key)
+            vars(player).containsKey(key)
         }
         r.registerGlobalFunction("removePlayerVar") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
             val key = args.getOrNull(1)?.toString() ?: return@registerGlobalFunction null
-            varsFor(player).remove(key)
+            vars(player).remove(key)
         }
         r.registerGlobalFunction("clearPlayerVars") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
-            varsFor(player).clear()
+            vars(player).clear()
             null
         }
         r.registerGlobalFunction("savePlayerVars") { _, args ->
             val player = resolvePlayer(args.getOrNull(0)) ?: return@registerGlobalFunction null
-            PlayerDataStore.save(plugin, player.uniqueId, varsFor(player))
+            PlayerDataStore.save(plugin, player.uniqueId, vars(player))
             null
         }
         r.registerGlobalFunction("loadPlayerVars") { _, args ->
@@ -352,6 +354,71 @@ object GlobalFunctions {
         }
         r.registerGlobalFunction("getTempVar") { _, args -> tempVars[args.getOrNull(0)?.toString()] }
         r.registerGlobalFunction("deleteTempVar") { _, args -> tempVars.remove(args.getOrNull(0)?.toString()) }
+
+        fun isFloating(value: Number) = value is Double || value is Float
+
+        fun appendTo(key: String, amount: Number, sign: Int): Any {
+            return synchronized(globalVars) {
+                val current = globalVars[key]
+                if (current != null && current !is Number) throw RuntimeError("Value at '$key' is not a number")
+                val base: Number = (current as? Number) ?: 0L
+                val updated: Any = if (isFloating(base) || isFloating(amount)) {
+                    base.toDouble() + sign * amount.toDouble()
+                } else {
+                    base.toLong() + sign * amount.toLong()
+                }
+                globalVars[key] = updated
+                updated
+            }
+        }
+
+        fun valuesMatch(a: Any?, b: Any?): Boolean = when {
+            a is Number && b is Number -> a.toDouble() == b.toDouble()
+            else -> a == b
+        }
+
+        r.registerGlobalFunction("getOrDefault") { _, args ->
+            val key = args.getOrNull(0)?.toString() ?: throw RuntimeError("getOrDefault() expects a key")
+            synchronized(globalVars) {
+                if (globalVars.containsKey(key)) globalVars[key] else args.getOrNull(1)
+            }
+        }
+        r.registerGlobalFunction("hasKey") { _, args ->
+            val key = args.getOrNull(0)?.toString() ?: throw RuntimeError("hasKey() expects a key")
+            synchronized(globalVars) { globalVars.containsKey(key) }
+        }
+        r.registerGlobalFunction("deleteKey") { _, args ->
+            val key = args.getOrNull(0)?.toString() ?: throw RuntimeError("deleteKey() expects a key")
+            synchronized(globalVars) {
+                val existed = globalVars.containsKey(key)
+                globalVars.remove(key)
+                existed
+            }
+        }
+        r.registerGlobalFunction("getKeys") { _, _ ->
+            synchronized(globalVars) { LTArray(globalVars.keys.toMutableList<Any?>()) }
+        }
+        r.registerGlobalFunction("increment") { _, args ->
+            val key = args.getOrNull(0)?.toString() ?: throw RuntimeError("increment() expects a key")
+            appendTo(key, (args.getOrNull(1) as? Number) ?: 1L, 1)
+        }
+        r.registerGlobalFunction("decrement") { _, args ->
+            val key = args.getOrNull(0)?.toString() ?: throw RuntimeError("decrement() expects a key")
+            appendTo(key, (args.getOrNull(1) as? Number) ?: 1L, -1)
+        }
+        r.registerGlobalFunction("compareAndSet") { _, args ->
+            val key = args.getOrNull(0)?.toString() ?: throw RuntimeError("compareAndSet() expects a key")
+            val expected = args.getOrNull(1)
+            val replacement = args.getOrNull(2)
+            synchronized(globalVars) {
+                if (valuesMatch(globalVars[key], expected)) {
+                    globalVars[key] = replacement
+                    true
+                } else {
+                    false
+                }
+            }
+        }
     }
 
     private fun requireScript(context: com.ltlang.runtime.ExecutionContext): com.ltlang.runtime.LoadedScript {
@@ -450,7 +517,38 @@ object GlobalFunctions {
         r.registerGlobalFunction("getPlugins") { _, _ ->
             LTArray(Bukkit.getPluginManager().plugins.map { WrappedObject("plugin", it) as Any? }.toMutableList())
         }
+        r.registerGlobalFunction("isPluginEnabled") { _, args ->
+            val name = args.getOrNull(0)?.toString() ?: throw RuntimeError("isPluginEnabled() expects a plugin name")
+            Bukkit.getPluginManager().isPluginEnabled(name)
+        }
+        r.registerGlobalFunction("getBukkitVersion") { _, _ -> Bukkit.getBukkitVersion() }
+        r.registerGlobalFunction("getPluginUptime") { _, _ ->
+            (System.currentTimeMillis() - startTime) / 1000L
+        }
+        r.registerGlobalFunction("getUsedMemoryMB") { _, _ ->
+            val runtime = Runtime.getRuntime()
+            (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
+        }
+        r.registerGlobalFunction("getMaxMemoryMB") { _, _ -> Runtime.getRuntime().maxMemory() / (1024L * 1024L) }
+        r.registerGlobalFunction("getWorldCount") { _, _ -> Bukkit.getWorlds().size.toLong() }
+        r.registerGlobalFunction("isServerWhitelisted") { _, _ -> Bukkit.hasWhitelist() }
+        r.registerGlobalFunction("broadcastTo") { _, args ->
+            val permission = args.getOrNull(0)?.toString() ?: throw RuntimeError("broadcastTo() expects a permission")
+            val message = args.getOrNull(1)?.toString() ?: throw RuntimeError("broadcastTo() expects a message")
+            GlobalFunctions.runOnMain(plugin) { Bukkit.broadcast(message, permission) }
+            null
+        }
+        r.registerGlobalFunction("getAllowedPlayerCount") { _, _ -> Bukkit.getMaxPlayers().toLong() }
+        r.registerGlobalFunction("kickAll") { _, args ->
+            val reason = args.getOrNull(0)?.toString() ?: "Kicked by server"
+            GlobalFunctions.runOnMain(plugin) {
+                for (p in Bukkit.getOnlinePlayers().toList()) p.kick(net.kyori.adventure.text.Component.text(reason))
+            }
+            null
+        }
     }
+
+    private val startTime = System.currentTimeMillis()
 
     fun resolvePlayer(value: Any?): Player? = when (value) {
         is Player -> value
@@ -459,14 +557,14 @@ object GlobalFunctions {
         else -> null
     }
 
-    fun locationOf(value: Any?): Location? = when (value) {
+    fun locationFromValue(value: Any?): Location? = when (value) {
         is Location -> value
         is WrappedObject -> value.handle as? Location
         is Player -> value.location
         else -> null
     }
 
-    private fun soundOf(name: String?): Sound? {
+    private fun sound(name: String?): Sound? {
         if (name == null) return null
         return runCatching { Sound.valueOf(name.uppercase()) }.getOrNull()
     }
@@ -489,7 +587,7 @@ object GlobalFunctions {
 
     private fun joinArgs(args: List<Any?>): String = args.joinToString(" ") { stringify(it) }
 
-    private fun typeNameOf(value: Any?): String = when (value) {
+    private fun typeName(value: Any?): String = when (value) {
         null -> "null"
         is Boolean -> "bool"
         is Long, is Int -> "int"
@@ -522,10 +620,17 @@ object GlobalFunctions {
         else -> throw RuntimeError("Cannot convert value to float")
     }
 
-    private fun lengthOf(value: Any?): Long = when (value) {
+    private fun length(value: Any?, context: com.ltlang.runtime.ExecutionContext): Long = when (value) {
         is String -> value.length.toLong()
         is LTArray -> value.items.size.toLong()
         is LTMap -> value.entries.size.toLong()
+        is WrappedObject -> {
+            val handler = LTLangRegistry.type(value.typeName)
+            val getter = handler?.findProperty("arguments")
+            val delegateArray = getter?.get(context, value.handle) as? LTArray
+            delegateArray?.items?.size?.toLong()
+                ?: throw RuntimeError("len() expects a string, array or map")
+        }
         else -> throw RuntimeError("len() expects a string, array or map")
     }
 }

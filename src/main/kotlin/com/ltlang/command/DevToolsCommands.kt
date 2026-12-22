@@ -162,7 +162,6 @@ object DevToolsCommands {
         }
     }
 
-
     fun inspect(plugin: LTLangPlugin, sender: CommandSender, name: String) {
         val file = plugin.fileManager.resolve(name)
         if (file == null || !file.exists()) {

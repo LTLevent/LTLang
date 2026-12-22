@@ -1,26 +1,27 @@
 package com.ltlang.config
 
 import com.ltlang.LTLangPlugin
+import com.ltlang.api.LTLangConfigSource
 
-class ConfigManager(private val plugin: LTLangPlugin) {
+class ConfigManager(private val plugin: LTLangPlugin) : LTLangConfigSource {
     fun load() {
         plugin.saveDefaultConfig()
         plugin.reloadConfig()
     }
 
-    fun getBoolean(path: String, default: Boolean = false): Boolean =
+    override fun getBoolean(path: String, default: Boolean): Boolean =
         plugin.config.getBoolean(path, default)
 
-    fun getString(path: String, default: String = ""): String =
+    override fun getString(path: String, default: String): String =
         plugin.config.getString(path, default) ?: default
 
-    fun getInt(path: String, default: Int = 0): Int =
+    override fun getInt(path: String, default: Int): Int =
         plugin.config.getInt(path, default)
 
-    fun getLong(path: String, default: Long = 0L): Long =
+    override fun getLong(path: String, default: Long): Long =
         plugin.config.getLong(path, default)
 
-    fun getDouble(path: String, default: Double = 0.0): Double =
+    override fun getDouble(path: String, default: Double): Double =
         plugin.config.getDouble(path, default)
 
     fun set(path: String, value: Any?) {

@@ -60,7 +60,7 @@ object CommandApi {
                 "on_command",
                 listOf(
                     EventParamSpec("player", "player") { raw -> (raw as PlayerCommandPreprocessEvent).player },
-                    EventParamSpec("command", "command") { raw -> commandObjectFrom(raw as PlayerCommandPreprocessEvent) },
+                    EventParamSpec("command", "command") { raw -> commandObject(raw as PlayerCommandPreprocessEvent) },
                     EventParamSpec("message", "string") { raw -> (raw as PlayerCommandPreprocessEvent).message },
                     EventParamSpec("label", "string") { raw -> (raw as PlayerCommandPreprocessEvent).message.removePrefix("/").substringBefore(" ") },
                     EventParamSpec("arguments", "array") { raw -> LTArray((raw as PlayerCommandPreprocessEvent).message.removePrefix("/").split(" ").drop(1).toMutableList<Any?>()) },
@@ -89,7 +89,7 @@ object CommandApi {
 
     private class CommandInvocation(val label: String, val args: List<String>, val fullText: String, val sender: Any?)
 
-    private fun commandObjectFrom(event: PlayerCommandPreprocessEvent): WrappedObject {
+    private fun commandObject(event: PlayerCommandPreprocessEvent): WrappedObject {
         val full = event.message.removePrefix("/")
         val parts = full.split(" ")
         val label = parts.firstOrNull() ?: ""
@@ -97,7 +97,7 @@ object CommandApi {
         return WrappedObject("command", CommandInvocation(label, args, full, event.player))
     }
 
-    private fun commandObjectFrom(label: String, args: Array<out String>, sender: CommandSender): WrappedObject {
+    private fun commandObject(label: String, args: Array<out String>, sender: CommandSender): WrappedObject {
         val fullText = (listOf(label) + args.toList()).joinToString(" ")
         return WrappedObject("command", CommandInvocation(label, args.toList(), fullText, sender as? Player ?: sender))
     }
@@ -133,6 +133,14 @@ object CommandApi {
             GlobalFunctions.runOnMain(plugin) { result = Bukkit.dispatchCommand(bukkitSender, commandLine) }
             result
         }
+        r.registerGlobalFunction("commandExists") { _, args ->
+            val name = args.getOrNull(0)?.toString() ?: return@registerGlobalFunction false
+            commands.containsKey(name)
+        }
+        r.registerGlobalFunction("getCommandCount") { _, _ -> commands.size.toLong() }
+        r.registerGlobalFunction("getCommandNames") { _, _ ->
+            LTArray(commands.keys.map { it as Any? }.toMutableList())
+        }
 
         val type = TypeHandler("registeredcommand")
             .property("name") { _, instance -> (instance as RegisteredCommand).name }
@@ -162,6 +170,9 @@ object CommandApi {
                 rebind(plugin, instance)
                 null
             }
+            .method("getDescription") { _, instance, _ -> (instance as RegisteredCommand).description }
+            .method("getUsage") { _, instance, _ -> (instance as RegisteredCommand).usage }
+            .method("getAliases") { _, instance, _ -> LTArray((instance as RegisteredCommand).aliases.toMutableList<Any?>()) }
         r.registerType(type)
     }
 
@@ -387,7 +398,7 @@ object CommandApi {
                 }
             }
 
-            val commandObject = commandObjectFrom(commandLabel, args, sender)
+            val commandObject = commandObject(commandLabel, args, sender)
             try {
 
                 val result = callHandler(plugin, handlerName, sender, commandObject)
@@ -505,7 +516,7 @@ object CommandApi {
     ) {
         val values = HashMap<String, Any?>(extra)
         values["sender"] = GlobalFunctions.resolvePlayer(sender) ?: sender.name
-        values["command"] = commandObjectFrom(label, args, sender)
+        values["command"] = commandObject(label, args, sender)
         ProgrammaticEvents.dispatch(plugin, plugin.scriptManager, eventName, values)
     }
 

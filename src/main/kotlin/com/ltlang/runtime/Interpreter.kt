@@ -475,7 +475,7 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             is IndexAccessExpr -> {
                 val target = evaluate(expr.target, scope, context)
                 val index = evaluate(expr.index, scope, context)
-                getIndex(target, index)
+                getIndex(target, index, context)
             }
             is CallExpr -> evaluateCall(expr, scope, context)
             is MethodCallExpr -> evaluateMethodCall(expr, scope, context)
@@ -493,7 +493,7 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
                 val value = evaluate(expr.value, scope, context)
                 val result = if (value is LTInstance) {
                     val targetClass = classes[expr.typeName]
-                    targetClass != null && value.ltClass.isSubclassOf(targetClass)
+                    targetClass != null && value.ltClass.isSubclass(targetClass)
                 } else {
                     resolveTypeName(value) == expr.typeName
                 }
@@ -866,13 +866,19 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
         }
         val typeName = resolveTypeName(target) ?: throw RuntimeError("Cannot read property '$name' of ${target.javaClass.simpleName}")
         val handler = registry.type(typeName) ?: throw RuntimeError("Unknown type '$typeName'")
-        val getter = handler.findProperty(name) ?: run {
-            if (handler.hasMethod(name)) {
-                throw RuntimeError("'$name' is a method on type '$typeName'; did you mean '$name()'?")
-            }
-            throw RuntimeError("No property '$name' on type '$typeName'")
+        val directGetter = handler.findProperty(name)
+        if (directGetter != null) {
+            return toLTValue(directGetter.get(context, unwrap(target)))
         }
-        return toLTValue(getter.get(context, unwrap(target)))
+        if (handler.hasMethod(name)) {
+            throw RuntimeError("'$name' is a method on type '$typeName'; did you mean '$name()'?")
+        }
+        val (ownerHandler, ownerTypeName) = handler.findPropertyWithCoercion(name)
+            ?: throw RuntimeError("No property '$name' on type '$typeName'")
+        val coercedInstance = com.ltlang.api.TypeCoercion.coerce(unwrap(target), ownerTypeName)
+            ?: throw RuntimeError("No property '$name' on type '$typeName'")
+        val getter = ownerHandler.findProperty(name)!!
+        return toLTValue(getter.get(context, coercedInstance))
     }
 
     private fun setProperty(target: Any?, name: String, value: Any?, context: ExecutionContext, sourceExpr: Expr? = null) {
@@ -895,7 +901,7 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
         setter.set(context, unwrap(target), value)
     }
 
-    private fun getIndex(target: Any?, index: Any?): Any? = when (target) {
+    private fun getIndex(target: Any?, index: Any?, context: ExecutionContext): Any? = when (target) {
         is LTArray -> {
             val i = (index as? Number)?.toInt() ?: throw RuntimeError("Array index must be a number")
             target.items.getOrNull(i) ?: throw RuntimeError("Array index out of bounds: $i")
@@ -909,7 +915,19 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             val i = (index as? Number)?.toInt() ?: throw RuntimeError("String index must be a number")
             target.getOrNull(i)?.toString() ?: throw RuntimeError("String index out of bounds: $i")
         }
+        is WrappedObject -> {
+            val delegateArray = indexableDelegate(target, context)
+                ?: throw RuntimeError("Value is not indexable")
+            val i = (index as? Number)?.toInt() ?: throw RuntimeError("Array index must be a number")
+            delegateArray.items.getOrNull(i) ?: throw RuntimeError("Array index out of bounds: $i")
+        }
         else -> throw RuntimeError("Value is not indexable")
+    }
+
+    private fun indexableDelegate(target: WrappedObject, context: ExecutionContext): LTArray? {
+        val handler = registry.type(target.typeName) ?: return null
+        val getter = handler.findProperty("arguments") ?: return null
+        return getter.get(context, target.handle) as? LTArray
     }
 
     private fun setIndex(target: Any?, index: Any?, value: Any?) {
@@ -976,8 +994,8 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
     private fun builtinStringMethod(str: String, name: String, args: List<Any?>): BuiltinResult? {
         return when (name) {
             "length" -> BuiltinResult(str.length.toLong())
-            "toUpperCase" -> BuiltinResult(str.uppercase())
-            "toLowerCase" -> BuiltinResult(str.lowercase())
+            "toUpperCase", "upper" -> BuiltinResult(str.uppercase())
+            "toLowerCase", "lower" -> BuiltinResult(str.lowercase())
             "trim" -> BuiltinResult(str.trim())
             "contains" -> BuiltinResult(str.contains(args[0] as String))
             "startsWith" -> BuiltinResult(str.startsWith(args[0] as String))
@@ -988,6 +1006,8 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
                 if (args.size >= 2) str.substring((args[0] as Number).toInt(), (args[1] as Number).toInt())
                 else str.substring((args[0] as Number).toInt())
             )
+            "charAt" -> BuiltinResult(str.getOrNull((args[0] as Number).toInt())?.toString() ?: "")
+            "indexOf" -> BuiltinResult(str.indexOf(args[0] as String).toLong())
             else -> null
         }
     }

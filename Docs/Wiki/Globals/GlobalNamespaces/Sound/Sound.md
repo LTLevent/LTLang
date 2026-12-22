@@ -1,0 +1,3 @@
+# Globals / GlobalNamespaces / Sound
+
+**This is a sub-section, not a separate module.** The `Sound` namespace is registered in GlobalNamespaces (confirming its exact capitalized identifier) and fully documented on EffectsAPI, section 4, "Sounds". See GlobalNamespaces for the full list of namespace identifiers, and EffectsAPI for `Sound`'s methods. Note both MinecraftModulesAPI and GlobalFunctions also have their own separate `play`/`playSound` bare global functions with different fallback behavior for unrecognised sound names — see EffectsAPI's and MinecraftModulesAPI's own notes on the difference.

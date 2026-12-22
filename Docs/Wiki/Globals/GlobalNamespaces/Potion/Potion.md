@@ -1,0 +1,3 @@
+# Globals / GlobalNamespaces / Potion
+
+**This is a sub-section, not a separate module.** The `Potion` namespace is registered in GlobalNamespaces (confirming its exact capitalized identifier) and fully documented on EffectsAPI, section 2, "Potion Effects". See GlobalNamespaces for the full list of namespace identifiers, and EffectsAPI for `Potion`'s methods. Note MinecraftModulesAPI also has a separate `apply`/`clear`/`listPotionEffects`/`createPotionItem` set of bare global functions doing similar things under a totally different (collision-prone) naming scheme — see MinecraftModulesAPI's naming warning.

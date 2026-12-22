@@ -44,6 +44,38 @@ object GeneralUtilApi {
             val text = args.getOrNull(0)?.toString() ?: ""
             org.bukkit.ChatColor.stripColor(translateColorCodes(text)) ?: text
         }
+        r.registerGlobalFunction("randomUUID") { _, _ -> UUID.randomUUID().toString() }
+        r.registerGlobalFunction("formatDuration") { _, args ->
+            val totalSeconds = (args.getOrNull(0) as? Number)?.toLong() ?: throw RuntimeError("formatDuration() expects a number of seconds")
+            val days = totalSeconds / 86400
+            val hours = (totalSeconds % 86400) / 3600
+            val minutes = (totalSeconds % 3600) / 60
+            val seconds = totalSeconds % 60
+            buildString {
+                if (days > 0) append("${days}d ")
+                if (hours > 0 || days > 0) append("${hours}h ")
+                if (minutes > 0 || hours > 0 || days > 0) append("${minutes}m ")
+                append("${seconds}s")
+            }.trim()
+        }
+        r.registerGlobalFunction("isValidUUID") { _, args ->
+            val text = args.getOrNull(0)?.toString() ?: return@registerGlobalFunction false
+            runCatching { UUID.fromString(text) }.isSuccess
+        }
+        r.registerGlobalFunction("formatNumber") { _, args ->
+            val number = (args.getOrNull(0) as? Number)?.toDouble() ?: throw RuntimeError("formatNumber() expects a number")
+            java.text.NumberFormat.getNumberInstance(java.util.Locale.US).format(number)
+        }
+        r.registerGlobalFunction("randomString") { _, args ->
+            val length = (args.getOrNull(0) as? Number)?.toInt() ?: 8
+            val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+            (1..length).map { chars.random() }.joinToString("")
+        }
+        r.registerGlobalFunction("timestampToDate") { _, args ->
+            val seconds = (args.getOrNull(0) as? Number)?.toLong() ?: throw RuntimeError("timestampToDate() expects a unix timestamp")
+            val pattern = args.getOrNull(1)?.toString() ?: "yyyy-MM-dd HH:mm:ss"
+            java.text.SimpleDateFormat(pattern).format(java.util.Date(seconds * 1000))
+        }
     }
 
     private fun translateColorCodes(text: String): String =
@@ -55,20 +87,20 @@ object GeneralUtilApi {
         r.registerGlobalFunction("spawnEntity") { _, args ->
             val world = worldArg(args, 0, "spawnEntity")
             val typeName = args.getOrNull(1)?.toString()?.uppercase() ?: throw RuntimeError("spawnEntity() expects an entity type")
-            val location = GlobalFunctions.locationOf(args.getOrNull(2)) ?: throw RuntimeError("spawnEntity() expects a location")
+            val location = GlobalFunctions.locationFromValue(args.getOrNull(2)) ?: throw RuntimeError("spawnEntity() expects a location")
             val entityType = runCatching { EntityType.valueOf(typeName) }.getOrNull() ?: throw RuntimeError("Unknown entity type '$typeName'")
             var spawned: Entity? = null
             GlobalFunctions.runOnMain(plugin) { spawned = world.spawnEntity(location, entityType) }
             spawned?.let { WrappedObject("entity", it) }
         }
         r.registerGlobalFunction("getNearbyEntities") { _, args ->
-            val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("getNearbyEntities() expects a location")
+            val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("getNearbyEntities() expects a location")
             val radius = (args.getOrNull(1) as? Number)?.toDouble() ?: 5.0
             val world = location.world ?: throw RuntimeError("Location has no world")
             LTArray(world.getNearbyEntities(location, radius, radius, radius).map { WrappedObject("entity", it) as Any? }.toMutableList())
         }
         r.registerGlobalFunction("getNearbyPlayers") { _, args ->
-            val location = GlobalFunctions.locationOf(args.getOrNull(0)) ?: throw RuntimeError("getNearbyPlayers() expects a location")
+            val location = GlobalFunctions.locationFromValue(args.getOrNull(0)) ?: throw RuntimeError("getNearbyPlayers() expects a location")
             val radius = (args.getOrNull(1) as? Number)?.toDouble() ?: 5.0
             val world = location.world ?: throw RuntimeError("Location has no world")
             val nearby = world.getNearbyEntities(location, radius, radius, radius)
