@@ -29,3 +29,62 @@ settings:
 **Requirements**
 
 - Optional: **Vault** and an economy plugin (automatically falls back to built-in player balance if Vault is not installed).
+
+### [WorldWar](WorldWar3.ltl)
+- WorldWar Found a country, claim chunks, raise a villager army and go to war—with diplomacy, taxes, factories, bombs and air defense
+- /menu: opens the country management menu
+- /spawn: teleports to your capital
+- /terrorists: shows the terrorist list
+
+**Country**
+- /country create <name>: founds a country
+- /country delete: deletes your country (asks for confirmation)
+- /country color <color>: changes the country color
+- /country buychunk: buys the chunk you stand in
+- /country plotname <name|reset>: renames your plot
+- /country town <name>: founds a town
+- /country factory: builds a factory
+- /country income <0-200>: sets the public income rate
+- /country taxrate <0-100>: sets the tax rate
+
+**Citizens**
+- /country invite <player>: invites a player
+- /country join <country>: accepts an invitation
+- /country decline <country>: declines an invitation
+- /country promote <player>: promotes a member
+- /country demote <player>: demotes a member
+- /country kick <player>: kicks a member
+
+**Army**
+- /country soldier: buys a villager soldier
+- /country army: shows army status
+- /country recall: calls the army back
+- /country defense: buys air defense
+
+**War and diplomacy**
+- /country war <country>: declares war
+- /country ceasefire <country> <minDays> <maxDays>: offers a ceasefire
+- /country accept <country>: accepts a ceasefire or war invite
+- /country reject <country>: rejects a ceasefire or war invite
+- /country peace <country> <chunks> <reparation>: offers a peace treaty
+- /country acceptpeace <country>: accepts a peace treaty
+- /country rejectpeace <country>: rejects a peace treaty
+
+**Admin (OP only)**
+- /wwadmin list: lists countries and treasuries
+- /wwadmin treasury <country> <amount>: adds or removes treasury money
+- /wwadmin delete <country>: deletes a country
+- /wwadmin reset: deletes all data
+
+- You can customize command names and settings from the variables at the top
+
+**Requirements**
+
+- **LTLang 3.0.0 or newer**
+- Paper server
+- Optional: **Vault** and an economy plugin
+- Set this in `plugins/LTLang/config.yml`, then restart the server:
+```yaml
+villager:
+  auto-manage: false
+```
