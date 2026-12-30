@@ -16,9 +16,9 @@ villager:
     arrive-radius: 1.5
     hold-ticks: 200           # how long a dispatched villager stays at the target
     tools:
-      selection: ARROW        # Hedef Oku
-      accept: LIME_DYE        # Kabul Et
-      cancel: RED_DYE         # İptal Et
+      selection: ARROW
+      accept: LIME_DYE
+      cancel: RED_DYE
   combat:
     attack-damage: 4.0
     reach: 2.5
@@ -27,3 +27,4 @@ villager:
     start: 13000
     end: 23000
     defense-radius: 8.0       # idle villagers fight enemies this close at night
+# Its just example btw dont use it!
