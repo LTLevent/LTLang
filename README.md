@@ -5,7 +5,7 @@
 
   <h1>LTLang</h1>
 
-  <img src="https://img.shields.io/badge/Version-3.0.0-blue" />
+  <img src="https://img.shields.io/badge/Version-3.1.0-blue" />
   <img src="https://img.shields.io/badge/Platform-Paper-orange" />
   <img src="https://img.shields.io/badge/Language-Kotlin-purple" />
 </div>

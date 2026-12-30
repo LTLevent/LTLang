@@ -670,6 +670,18 @@ class Interpreter(private val registry: LTLangRegistry = LTLangRegistry) {
             if (!scope.has(callee.name)) {
                 val native = registry.globalFunction(callee.name)
                 if (native != null) {
+                    if (registry.acceptsNamedArgs(callee.name) && expr.argNames.any { it != null }) {
+                        val positionalIdx = expr.args.indices.filter { expr.argNames[it] == null }
+                        val positional = evaluateArgs(
+                            positionalIdx.map { expr.args[it] }, positionalIdx.map { null }, null, scope, context
+                        )
+                        val named = LinkedHashMap<String, Any?>()
+                        for (i in expr.args.indices) {
+                            val argName = expr.argNames[i] ?: continue
+                            named[argName] = evaluate(expr.args[i], scope, context)
+                        }
+                        return native(context, positional + NamedArgs(named))
+                    }
                     val args = evaluateArgs(expr.args, expr.argNames, null, scope, context)
                     return native(context, args)
                 }

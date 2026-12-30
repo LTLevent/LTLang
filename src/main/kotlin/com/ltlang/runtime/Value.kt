@@ -122,3 +122,5 @@ class LTFuture {
         return result
     }
 }
+
+class NamedArgs(val values: Map<String, Any?>)

@@ -38,6 +38,7 @@ class LTLangPlugin : JavaPlugin(), LTLangHost {
 
     override fun cancelAllScheduledTasksFor(scriptName: String) {
         if (isSchedulerInitialized) scheduler.cancelAllForScript(scriptName)
+        com.ltlang.bridge.EditEngine.cancelForScript(scriptName)
     }
 
     override fun installGlobalNamespaces(scope: Scope) {
@@ -76,6 +77,7 @@ class LTLangPlugin : JavaPlugin(), LTLangHost {
             scriptManager.shutdown()
         }
         VillagerDispatchApi.shutdown()
+        com.ltlang.bridge.EditEngine.shutdown()
         if (::eventBridge.isInitialized) eventBridge.unregister()
         logger.info("LTLang disabled.")
     }

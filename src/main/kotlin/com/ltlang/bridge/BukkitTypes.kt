@@ -99,6 +99,7 @@ object BukkitTypes {
         InventoryExtendedApi.register(plugin)
         CommandApi.register(plugin)
         HashApi.register(plugin)
+        WorldModificationApi.register(plugin)
     }
 
     private fun runOnMain(plugin: LTLangPlugin, action: () -> Unit) {

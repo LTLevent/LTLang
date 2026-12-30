@@ -1,6 +1,6 @@
 # LTLang Wiki
 
-This wiki documents the LTLang 3.0.0 scripting language for Paper, BungeeCord and Velocity servers. It covers every global function, namespace, object type and event, explains the language syntax and runtime, and gives a Jackpot example at the end of each page.
+This wiki documents the LTLang 3.1.0 scripting language for Paper, BungeeCord and Velocity servers. It covers every global function, namespace, object type and event, explains the language syntax and runtime, and gives a Jackpot example at the end of each page.
 
 ## What is in each folder
 
@@ -25,6 +25,7 @@ Every page is a Markdown file located at the same path as its folder. For exampl
 
 ### APIS
 - `APIS/APIS.md`
+- `APIS/WorldModificationAPI/WorldModificationAPI.md`
 - `APIS/ExtendedEntityBlockAPI/ExtendedEntityBlockAPI.md`
 - `APIS/HashAPI/HashAPI.md`
 - `APIS/DatabaseAPI/DatabaseAPI.md`

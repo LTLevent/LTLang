@@ -162,6 +162,16 @@ object LTLangRegistry {
         globalFunctions[name] = function
     }
 
+    private val namedArgFunctions = HashSet<String>()
+
+    /** Named arguments of these functions arrive as one trailing NamedArgs value. */
+    fun registerNamedFunction(name: String, function: NativeFunction) {
+        namedArgFunctions.add(name)
+        globalFunctions[name] = function
+    }
+
+    fun acceptsNamedArgs(name: String): Boolean = name in namedArgFunctions
+
     fun globalFunction(name: String): NativeFunction? = globalFunctions[name]
 
     fun hasGlobalFunction(name: String): Boolean = globalFunctions.containsKey(name)

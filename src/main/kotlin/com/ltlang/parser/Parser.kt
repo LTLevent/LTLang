@@ -93,6 +93,10 @@ class Parser(private val tokens: List<Token>) {
         return EnumDeclStmt(name, constants).at(startTok)
     }
 
+    /** Member names after '.' may be keywords (mask.and(), filter.match()). */
+    private fun consumeMemberName(message: String): Token =
+        if (peek().type in reservedKeywords) advance() else consumeIdentifier(message)
+
     private fun consumeIdentifier(message: String): Token {
         if (check(TokenType.IDENTIFIER)) return advance()
         val t = peek()
@@ -873,7 +877,7 @@ class Parser(private val tokens: List<Token>) {
                 check(TokenType.DOT) || check(TokenType.QUESTION_DOT) -> {
                     val isSafe = check(TokenType.QUESTION_DOT)
                     val t = advance()
-                    val name = consumeIdentifier("Expected property or method name after '${if (isSafe) "?." else "."}'").lexeme
+                    val name = consumeMemberName("Expected property or method name after '${if (isSafe) "?." else "."}'").lexeme
                     if (check(TokenType.LPAREN)) {
                         advance()
                         val (args, names) = argListWithNames()

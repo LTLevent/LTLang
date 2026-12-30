@@ -41,3 +41,4 @@ The APIS group documents every native API that LTLang exposes to scripts. Each s
 | [TypeAPI](TypeAPI/TypeAPI.md) | Type checks and conversions (bool, int, float, cast, is-type helpers). |
 | [VillagerDispatchAPI](VillagerDispatchAPI/VillagerDispatchAPI.md) | Dispatch system: sends entities to locations and reports arrival, accept, cancel and complete events. |
 | [WorldGuardAPI](WorldGuardAPI/WorldGuardAPI.md) | WorldGuard region helpers: region IDs, flags, members, owners and bounds. |
+| [WorldModificationAPI](WorldModificationAPI/WorldModificationAPI.md) | Batched block editing: fill modes, shapes, filters, masks, tasks and undo/redo. |
